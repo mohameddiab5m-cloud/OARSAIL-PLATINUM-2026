@@ -1,0 +1,29 @@
+# Runtime databases and backups
+DATA/
+BACKUP/
+*.sqlite-wal
+*.sqlite-shm
+*.db-wal
+*.db-shm
+*.bak
+
+# Python generated files
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Build outputs
+build/
+dist/
+release/
+*.spec
+
+# Temporary files
+*.log
+.DS_Store
+Thumbs.db
+*_FULL_TESTED_SOURCE.zip
+
+# Ignore extracted duplicate source folder
+imported_project/

@@ -1,0 +1,8 @@
+Stage93 – Configurable Options
+- Added configurable_options master table (additive migration).
+- Added database functions to list, add, edit and deactivate options.
+- Added Settings screen: إدارة القوائم والبنود.
+- Optional link to an active accounting account.
+- Deactivation only; no physical deletion.
+- Added focused tests.
+- Full suite timed out; no Windows visual test or Setup.exe build performed.

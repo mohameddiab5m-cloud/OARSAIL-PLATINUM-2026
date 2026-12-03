@@ -1,0 +1,8 @@
+Stage180 targeted verification
+- compileall src: PASS
+- test_stage180_customer_account_autocreate: 2 PASS
+- test_stage179_manual_kayak_owner_allocation: 2 PASS
+- test_stage110_party_subledger: 7 PASS
+- test_stage84_flexible_party_accounts: 2 PASS
+Total: 13 PASS, 0 FAIL
+Windows installer: NOT BUILT / NOT TESTED

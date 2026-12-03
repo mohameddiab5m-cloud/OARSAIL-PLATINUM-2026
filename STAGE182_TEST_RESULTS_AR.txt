@@ -1,0 +1,6 @@
+Stage182 focused validation
+- python -m compileall -q src tests/test_stage182_two_sided_customer_statement.py: PASS
+- python -m unittest tests.test_stage181_party_transactions tests.test_stage180_customer_account_autocreate tests.test_stage179_manual_kayak_owner_allocation tests.test_stage182_two_sided_customer_statement -v: PASS (8 tests)
+- Full test suite: NOT RUN in this stage.
+- Windows GUI / installer: NOT BUILT OR TESTED.
+- Live customer data: NOT MODIFIED.

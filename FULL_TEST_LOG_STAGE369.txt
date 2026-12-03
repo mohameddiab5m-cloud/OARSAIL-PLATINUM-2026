@@ -1,0 +1,1791 @@
+OARSAIL PLATINUM 2026: 271 test files; running 4 isolated shards sequentially, in batches of 5 files.
+
+========== SHARD 1/4 BATCH 1 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 34 items
+
+tests/test_accounting.py::AccountingTests::test_boat_capacity_validation PASSED [  2%]
+tests/test_accounting.py::AccountingTests::test_captain_wage PASSED      [  5%]
+tests/test_accounting.py::AccountingTests::test_expense PASSED           [  8%]
+tests/test_accounting.py::AccountingTests::test_expense_supplier_discount_posts_gross_cost_and_discount_separately PASSED [ 11%]
+tests/test_accounting.py::AccountingTests::test_financial_position_deducts_contra_revenue_from_profit PASSED [ 14%]
+tests/test_accounting.py::AccountingTests::test_financial_position_from_zero_start PASSED [ 17%]
+tests/test_accounting.py::AccountingTests::test_financial_position_ignores_unposted_journal_lines PASSED [ 20%]
+tests/test_accounting.py::AccountingTests::test_kayak_daily_wage_is_same_day_cash_only_and_clears_accrual PASSED [ 23%]
+tests/test_accounting.py::AccountingTests::test_manual_journal_balanced_and_unbalanced PASSED [ 26%]
+tests/test_accounting.py::AccountingTests::test_posted_period_control_flags_unposted_and_checks_balance PASSED [ 29%]
+tests/test_accounting.py::AccountingTests::test_refund_limit PASSED      [ 32%]
+tests/test_accounting.py::AccountingTests::test_reservation_and_operation_permit PASSED [ 35%]
+tests/test_accounting.py::AccountingTests::test_revenue_split_and_waffarha_collection PASSED [ 38%]
+tests/test_accounting.py::AccountingTests::test_rowing_monthly_payout_clears_liability_without_double_expense PASSED [ 41%]
+tests/test_accounting.py::AccountingTests::test_rowing_session_enforces_boat_capacity_and_four_people_limit PASSED [ 44%]
+tests/test_accounting.py::AccountingTests::test_rowing_session_records_people_time_and_accrues_monthly_rate PASSED [ 47%]
+tests/test_accounting.py::AccountingTests::test_subscription PASSED      [ 50%]
+tests/test_accounting.py::AccountingTests::test_transfer_not_expense PASSED [ 52%]
+tests/test_accounting.py::AccountingTests::test_trial_balance_period PASSED [ 55%]
+tests/test_accounting.py::AccountingTests::test_trial_balance_rejects_invalid_date_format PASSED [ 58%]
+tests/test_accounting.py::AccountingTests::test_trial_balance_rejects_reversed_date_range PASSED [ 61%]
+tests/test_accounting.py::AccountingTests::test_waffarha_commission_examples_85_and_125 PASSED [ 64%]
+tests/test_desktop_install_and_launcher.py::DesktopInstallAndLauncherTests::test_installation_guide_explains_independent_shortcut PASSED [ 67%]
+tests/test_desktop_install_and_launcher.py::DesktopInstallAndLauncherTests::test_installer_creates_desktop_shortcut_by_default PASSED [ 70%]
+tests/test_desktop_install_and_launcher.py::DesktopInstallAndLauncherTests::test_source_launcher_uses_windowless_detached_process PASSED [ 73%]
+tests/test_form_date_validation.py::FormDateValidationTests::test_accepts_display_date_and_normalizes_to_iso PASSED [ 76%]
+tests/test_form_date_validation.py::FormDateValidationTests::test_accepts_slash_date_and_normalizes_to_iso PASSED [ 79%]
+tests/test_form_date_validation.py::FormDateValidationTests::test_accepts_valid_iso_date PASSED [ 82%]
+tests/test_form_date_validation.py::FormDateValidationTests::test_allows_optional_blank_date PASSED [ 85%]
+tests/test_form_date_validation.py::FormDateValidationTests::test_rejects_invalid_date_before_write PASSED [ 88%]
+tests/test_form_date_validation.py::FormDateValidationTests::test_rejects_reversed_range PASSED [ 91%]
+tests/test_import_center_ui.py::ImportCenterUITests::test_settings_exposes_import_center PASSED [ 94%]
+tests/test_import_center_ui.py::ImportCenterUITests::test_user_guide_documents_safe_import PASSED [ 97%]
+tests/test_report_excel_export.py::ReportExcelExportTests::test_reports_screen_exposes_full_excel_export PASSED [100%]
+
+============================== 34 passed in 8.07s ==============================
+BATCH 1 EXIT=0 ELAPSED=9.7s
+
+========== SHARD 1/4 BATCH 2 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 20 items
+
+tests/test_stage100_report_outputs.py::Stage100ReportOutputTests::test_captain_report_has_both_exports_and_final_total_row PASSED [  5%]
+tests/test_stage100_report_outputs.py::Stage100ReportOutputTests::test_generic_excel_and_print_append_final_totals PASSED [ 10%]
+tests/test_stage100_report_outputs.py::Stage100ReportOutputTests::test_money_column_filter_does_not_sum_ids_or_counts PASSED [ 15%]
+tests/test_stage100_report_outputs.py::Stage100ReportOutputTests::test_waffarha_summary_is_exportable_and_printable PASSED [ 20%]
+tests/test_stage104_master_record_safety.py::Stage104MasterRecordSafetyTests::test_boat_archive_and_restore_does_not_delete PASSED [ 25%]
+tests/test_stage104_master_record_safety.py::Stage104MasterRecordSafetyTests::test_boat_edit_validates_capacity_and_audits PASSED [ 30%]
+tests/test_stage104_master_record_safety.py::Stage104MasterRecordSafetyTests::test_captain_archive_and_restore_preserves_row PASSED [ 35%]
+tests/test_stage104_master_record_safety.py::Stage104MasterRecordSafetyTests::test_rejects_unsupported_tables_and_fields PASSED [ 40%]
+tests/test_stage104_master_record_safety.py::Stage104MasterRecordSafetyTests::test_supplier_edit_and_archive_preserve_row PASSED [ 45%]
+tests/test_stage108_transfer_reconciliation.py::TransferJournalReconciliationStage108Tests::test_detects_balanced_journal_posted_to_wrong_accounts PASSED [ 50%]
+tests/test_stage108_transfer_reconciliation.py::TransferJournalReconciliationStage108Tests::test_detects_matched_transfer PASSED [ 55%]
+tests/test_stage108_transfer_reconciliation.py::TransferJournalReconciliationStage108Tests::test_detects_missing_and_duplicate_journals PASSED [ 60%]
+tests/test_stage108_transfer_reconciliation.py::TransferJournalReconciliationStage108Tests::test_rejects_invalid_period PASSED [ 65%]
+tests/test_stage108_transfer_reconciliation.py::TransferJournalReconciliationStage108Tests::test_ui_includes_transfer_reconciliation_and_excel_sheet PASSED [ 70%]
+tests/test_stage115_waffarha_quick_access.py::Stage115WaffarhaQuickAccessTests::test_report_selector_shows_all_choices_and_direct_button_exists PASSED [ 75%]
+tests/test_stage115_waffarha_quick_access.py::Stage115WaffarhaQuickAccessTests::test_version_is_consistent PASSED [ 80%]
+tests/test_stage126_captain_wage_policy.py::Stage126CaptainWagePolicyTests::test_kayak_cannot_pay_a_prior_day_rate_late PASSED [ 85%]
+tests/test_stage126_captain_wage_policy.py::Stage126CaptainWagePolicyTests::test_kayak_daily_rate_must_be_paid_in_cash_on_same_day_and_once PASSED [ 90%]
+tests/test_stage126_captain_wage_policy.py::Stage126CaptainWagePolicyTests::test_rowing_session_rate_is_operational_and_monthly_wage_posts_once_when_paid PASSED [ 95%]
+tests/test_stage126_captain_wage_policy.py::Stage126CaptainWagePolicyTests::test_wage_period_summary_keeps_kayak_daily_and_rowing_monthly_distinct PASSED [100%]
+
+============================== 20 passed in 4.73s ==============================
+BATCH 2 EXIT=0 ELAPSED=6.4s
+
+========== SHARD 1/4 BATCH 3 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 20 items
+
+tests/test_stage131_multi_collection_and_rowing_subscriptions.py::test_all_revenue_workspace_sources_support_multiple_collection_channels PASSED [  5%]
+tests/test_stage131_multi_collection_and_rowing_subscriptions.py::test_revenue_workspace_keeps_statement_field_and_waffarha_commission_on_waffarha_part PASSED [ 10%]
+tests/test_stage131_multi_collection_and_rowing_subscriptions.py::test_subscription_customer_picker_is_limited_to_rowing_segment PASSED [ 15%]
+tests/test_stage131_multi_collection_and_rowing_subscriptions.py::test_subscription_backend_rejects_non_rowing_customer_and_does_not_auto_assign PASSED [ 20%]
+tests/test_stage142_revenue_visual_polish.py::Stage142RevenueVisualPolishTests::test_platform_collection_uses_three_branded_choices PASSED [ 25%]
+tests/test_stage142_revenue_visual_polish.py::Stage142RevenueVisualPolishTests::test_recent_revenue_rows_use_alternating_cyan_and_white PASSED [ 30%]
+tests/test_stage142_revenue_visual_polish.py::Stage142RevenueVisualPolishTests::test_revenue_source_buttons_have_distinct_color_frames PASSED [ 35%]
+tests/test_stage142_revenue_visual_polish.py::Stage142RevenueVisualPolishTests::test_version_is_consistent PASSED [ 40%]
+tests/test_stage148_all_activity_daily_reports.py::Stage148AllActivityDailyReports::test_activity_daily_reports_are_available_in_selector PASSED [ 45%]
+tests/test_stage148_all_activity_daily_reports.py::Stage148AllActivityDailyReports::test_ergometer_daily_report_deducts_battery_expense PASSED [ 50%]
+tests/test_stage148_all_activity_daily_reports.py::Stage148AllActivityDailyReports::test_lanch_daily_report_deducts_direct_maintenance_and_fuel PASSED [ 55%]
+tests/test_stage148_all_activity_daily_reports.py::Stage148AllActivityDailyReports::test_shared_costs_are_not_allocated_to_activity PASSED [ 60%]
+tests/test_stage152_safe_financial_deletion.py::Stage152SafeDeletionTests::test_database_rejects_unsupported_financial_source_deletion
+tests/test_stage152_safe_financial_deletion.py::Stage152SafeDeletionTests::test_database_rejects_unsupported_financial_source_deletion PASSED [ 65%]
+tests/test_stage152_safe_financial_deletion.py::Stage152SafeDeletionTests::test_delete_confirmation_explains_backup_and_restrictions PASSED [ 70%]
+tests/test_stage152_safe_financial_deletion.py::Stage152SafeDeletionTests::test_ui_blocks_unsupported_types_before_calling_database PASSED [ 75%]
+tests/test_stage158_approved_kayak_layout.py::Stage158ApprovedKayakLayoutTests::test_daily_financial_and_captain_rail_is_left_of_entry_form PASSED [ 80%]
+tests/test_stage158_approved_kayak_layout.py::Stage158ApprovedKayakLayoutTests::test_header_uses_academy_logo_and_screen_title PASSED [ 85%]
+tests/test_stage158_approved_kayak_layout.py::Stage158ApprovedKayakLayoutTests::test_payment_breakdown_has_account_commission_and_net_columns PASSED [ 90%]
+tests/test_stage158_approved_kayak_layout.py::Stage158ApprovedKayakLayoutTests::test_revenue_screen_switches_to_dedicated_vertical_sidebar_shell PASSED [ 95%]
+tests/test_stage158_approved_kayak_layout.py::Stage158ApprovedKayakLayoutTests::test_version_is_71_9_37 PASSED [100%]
+
+==================== 20 passed, 5 subtests passed in 2.45s =====================
+BATCH 3 EXIT=0 ELAPSED=4.0s
+
+========== SHARD 1/4 BATCH 4 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 16 items
+
+tests/test_stage162_boat_rental_details.py::Stage162BoatRentalDetailsTests::test_lessor_contact_is_not_required_for_academy_boat_revenue PASSED [  6%]
+tests/test_stage162_boat_rental_details.py::Stage162BoatRentalDetailsTests::test_saves_complete_rental_particulars PASSED [ 12%]
+tests/test_stage165_kayak_operation_date.py::Stage165KayakOperationDateTests::test_kayak_daily_totals_follow_water_entry_date PASSED [ 18%]
+tests/test_stage165_kayak_operation_date.py::Stage165KayakOperationDateTests::test_kayak_form_exposes_water_entry_date PASSED [ 25%]
+tests/test_stage165_kayak_operation_date.py::Stage165KayakOperationDateTests::test_saved_revenue_persists_operation_date_separately PASSED [ 31%]
+tests/test_stage168_kayak_dashboard_completion.py::Stage168KayakDashboardCompletionTests::test_captain_summary_keeps_accrued_paid_and_remaining PASSED [ 37%]
+tests/test_stage168_kayak_dashboard_completion.py::Stage168KayakDashboardCompletionTests::test_daily_collection_breakdown_has_four_methods PASSED [ 43%]
+tests/test_stage168_kayak_dashboard_completion.py::Stage168KayakDashboardCompletionTests::test_daily_summary_subtracts_platform_commission_and_captain_wages PASSED [ 50%]
+tests/test_stage168_kayak_dashboard_completion.py::Stage168KayakDashboardCompletionTests::test_recent_revenue_table_has_full_collection_split_and_commission PASSED [ 56%]
+tests/test_stage168_kayak_dashboard_completion.py::Stage168KayakDashboardCompletionTests::test_release_version_matches_installer PASSED [ 62%]
+tests/test_stage173_approved_revenue_layout.py::Stage173ApprovedRevenueLayoutTests::test_nine_sources_use_dynamic_equal_rows PASSED [ 68%]
+tests/test_stage173_approved_revenue_layout.py::Stage173ApprovedRevenueLayoutTests::test_reference_proportions_and_recent_table PASSED [ 75%]
+tests/test_stage173_approved_revenue_layout.py::Stage173ApprovedRevenueLayoutTests::test_release_version PASSED [ 81%]
+tests/test_stage177_release_consistency.py::Stage177ReleaseConsistencyTests::test_recent_revenue_title_shapes_arabic_before_display PASSED [ 87%]
+tests/test_stage177_release_consistency.py::Stage177ReleaseConsistencyTests::test_windows_build_banner_reads_version_file PASSED [ 93%]
+tests/test_stage177_release_consistency.py::Stage177ReleaseConsistencyTests::test_windows_documentation_matches_current_source_version PASSED [100%]
+
+============================== 16 passed in 0.75s ==============================
+BATCH 4 EXIT=0 ELAPSED=2.3s
+
+========== SHARD 1/4 BATCH 5 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 16 items
+
+tests/test_stage182_two_sided_customer_statement.py::Stage182TwoSidedCustomerStatementTests::test_customer_can_show_credit_balance_and_then_zero PASSED [  6%]
+tests/test_stage182_two_sided_customer_statement.py::Stage182TwoSidedCustomerStatementTests::test_customer_debit_balance_is_labeled_debit PASSED [ 12%]
+tests/test_stage190_paid_on_purchase_policy.py::PaidOnPurchasePolicyStage190Tests::test_full_immediate_payment_posts_one_balanced_journal PASSED [ 18%]
+tests/test_stage190_paid_on_purchase_policy.py::PaidOnPurchasePolicyStage190Tests::test_purchase_must_be_paid_in_full_at_entry PASSED [ 25%]
+tests/test_stage190_paid_on_purchase_policy.py::PaidOnPurchasePolicyStage190Tests::test_supplier_subledger_flags_any_payable_activity PASSED [ 31%]
+tests/test_stage208_revenue_form_workflow.py::Stage208RevenueFormWorkflowTests::test_boat_rental_duration_is_derived_from_start_and_end PASSED [ 37%]
+tests/test_stage208_revenue_form_workflow.py::Stage208RevenueFormWorkflowTests::test_boat_rental_stores_service_revenue_not_lessor_cost PASSED [ 43%]
+tests/test_stage208_revenue_form_workflow.py::Stage208RevenueFormWorkflowTests::test_duplicate_rowing_customer_button_removed_from_form_body PASSED [ 50%]
+tests/test_stage208_revenue_form_workflow.py::Stage208RevenueFormWorkflowTests::test_new_rowing_customer_refreshes_after_dialog_destroy PASSED [ 56%]
+tests/test_stage208_revenue_form_workflow.py::Stage208RevenueFormWorkflowTests::test_rowing_has_compact_distinct_actions PASSED [ 62%]
+tests/test_stage223_free_drag_resize.py::test_grid_and_pack_controls_convert_to_free_pixel_position PASSED [ 68%]
+tests/test_stage223_free_drag_resize.py::test_mouse_drag_moves_selected_widget_and_ctrl_drag_resizes PASSED [ 75%]
+tests/test_stage223_free_drag_resize.py::test_position_and_size_are_saved_and_restored PASSED [ 81%]
+tests/test_stage227_pixel_resize_controls.py::test_properties_dialog_uses_pixel_dimensions_for_controls PASSED [ 87%]
+tests/test_stage227_pixel_resize_controls.py::test_properties_dialog_applies_pixel_geometry_without_widget_character_limits PASSED [ 93%]
+tests/test_stage227_pixel_resize_controls.py::test_ctrl_drag_is_reserved_for_resize PASSED [100%]
+
+============================== 16 passed in 1.66s ==============================
+BATCH 5 EXIT=0 ELAPSED=3.2s
+
+========== SHARD 1/4 BATCH 6 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 20 items
+
+tests/test_stage232_rowing_attendance_ui.py::Stage232RowingAttendanceUITests::test_absent_trainee_does_not_consume_subscription PASSED [  5%]
+tests/test_stage232_rowing_attendance_ui.py::Stage232RowingAttendanceUITests::test_approved_rates_are_90_and_100 PASSED [ 10%]
+tests/test_stage232_rowing_attendance_ui.py::Stage232RowingAttendanceUITests::test_attendance_form_contains_required_boat_and_two_captain_fields PASSED [ 15%]
+tests/test_stage232_rowing_attendance_ui.py::Stage232RowingAttendanceUITests::test_attendance_grid_tracks_subscription_and_present_absent PASSED [ 20%]
+tests/test_stage232_rowing_attendance_ui.py::Stage232RowingAttendanceUITests::test_companion_captain_is_persisted_without_assumed_separate_pay PASSED [ 25%]
+tests/test_stage238_kayak_only_designer_guard.py::test_designer_guard_protects_every_revenue_workspace PASSED [ 30%]
+tests/test_stage238_kayak_only_designer_guard.py::test_revenue_save_button_remains_wired_to_save_handler PASSED [ 35%]
+tests/test_stage238_kayak_only_designer_guard.py::test_revenue_save_validates_payment_sum PASSED [ 40%]
+tests/test_stage244_financial_correction_and_entry_search_ui.py::Stage244UiTests::test_captain_editor_supports_typed_name_filter PASSED [ 45%]
+tests/test_stage244_financial_correction_and_entry_search_ui.py::Stage244UiTests::test_captain_rate_dialogs_use_valid_tk_grid_padding_options PASSED [ 50%]
+tests/test_stage244_financial_correction_and_entry_search_ui.py::Stage244UiTests::test_expense_form_is_wider_and_searchable PASSED [ 55%]
+tests/test_stage244_financial_correction_and_entry_search_ui.py::Stage244UiTests::test_release_version_and_stage_are_current PASSED [ 60%]
+tests/test_stage244_financial_correction_and_entry_search_ui.py::Stage244UiTests::test_revenue_register_exposes_date_and_captain_rate_editing PASSED [ 65%]
+tests/test_stage248_home_screen_review.py::HomeScreenReviewTests::test_captain_rate_button_opens_dedicated_register PASSED [ 70%]
+tests/test_stage248_home_screen_review.py::HomeScreenReviewTests::test_home_menu_buttons_use_two_columns_and_six_rows PASSED [ 75%]
+tests/test_stage248_home_screen_review.py::HomeScreenReviewTests::test_home_operations_group_retains_twelve_buttons PASSED [ 80%]
+tests/test_stage248_home_screen_review.py::HomeScreenReviewTests::test_initial_dashboard_has_direct_home_menu_entry PASSED [ 85%]
+tests/test_stage253_captain_rate_old_new_editor.py::CaptainRateOldNewEditorTests::test_editor_calls_supported_database_api PASSED [ 90%]
+tests/test_stage253_captain_rate_old_new_editor.py::CaptainRateOldNewEditorTests::test_editor_shows_old_and_new_values_side_by_side PASSED [ 95%]
+tests/test_stage253_captain_rate_old_new_editor.py::CaptainRateOldNewEditorTests::test_old_values_are_read_only_and_new_values_are_editable PASSED [100%]
+
+============================== 20 passed in 0.17s ==============================
+BATCH 6 EXIT=0 ELAPSED=1.7s
+
+========== SHARD 1/4 BATCH 7 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 25 items
+
+tests/test_stage262_credit_agricole_account_label.py::CreditAgricoleAccountLabelTests::test_account_102_seed_name_is_credit_agricole PASSED [  4%]
+tests/test_stage262_credit_agricole_account_label.py::CreditAgricoleAccountLabelTests::test_revenue_allocation_shows_academy_bank_not_nbe PASSED [  8%]
+tests/test_stage266_single_window_direct_forms.py::test_direct_buttons_open_one_complete_form PASSED [ 12%]
+tests/test_stage266_single_window_direct_forms.py::test_form_has_inline_search_and_free_name_entry PASSED [ 16%]
+tests/test_stage266_single_window_direct_forms.py::test_rowing_uses_requested_operation_labels_and_no_people_field PASSED [ 20%]
+tests/test_stage266_single_window_direct_forms.py::test_kayak_form_has_no_participants_input_and_preserves_payment_channels PASSED [ 24%]
+tests/test_stage266_single_window_direct_forms.py::test_single_form_posts_using_the_existing_reception_accounting_path PASSED [ 28%]
+tests/test_stage279_captain_rate_name_entry.py::test_captain_fields_allow_free_typing_and_dropdown_selection PASSED [ 32%]
+tests/test_stage279_captain_rate_name_entry.py::test_launch_captain_field_also_allows_manual_full_name PASSED [ 36%]
+tests/test_stage279_captain_rate_name_entry.py::test_rate_form_has_minimize_maximize_restore_controls PASSED [ 40%]
+tests/test_stage284_unified_reports_center.py::Stage284UnifiedReportsCenterTests::test_active_reports_dispatch_to_existing_report_functions PASSED [ 44%]
+tests/test_stage284_unified_reports_center.py::Stage284UnifiedReportsCenterTests::test_additional_reports_are_connected_to_live_viewers_and_data_entry PASSED [ 48%]
+tests/test_stage284_unified_reports_center.py::Stage284UnifiedReportsCenterTests::test_consolidated_report_sums_approved_monthly_settlements_without_recalculating_owner_share PASSED [ 52%]
+tests/test_stage284_unified_reports_center.py::Stage284UnifiedReportsCenterTests::test_report_center_has_named_categories_and_direct_report_buttons PASSED [ 56%]
+tests/test_stage284_unified_reports_center.py::Stage284UnifiedReportsCenterTests::test_version_and_stage_match_installer PASSED [ 60%]
+tests/test_stage284_unified_reports_center.py::Stage284ApprovedOwnerReportTotalsTests::test_draft_owner_settlement_is_visible_but_not_counted_as_approved_due PASSED [ 64%]
+tests/test_stage286_accounting_intake.py::Stage286AccountingIntakeTests::test_asset_depreciation_final_period_absorbs_rounding_remainder PASSED [ 68%]
+tests/test_stage286_accounting_intake.py::Stage286AccountingIntakeTests::test_asset_purchase_posts_and_links_balanced_journal PASSED [ 72%]
+tests/test_stage286_accounting_intake.py::Stage286AccountingIntakeTests::test_depreciation_cannot_post_for_unlinked_asset PASSED [ 76%]
+tests/test_stage286_accounting_intake.py::Stage286AccountingIntakeTests::test_depreciation_start_cannot_precede_acquisition PASSED [ 80%]
+tests/test_stage286_accounting_intake.py::Stage286AccountingIntakeTests::test_duplicate_bank_journal_match_is_rejected PASSED [ 84%]
+tests/test_stage286_accounting_intake.py::Stage286AccountingIntakeTests::test_existing_asset_journal_can_be_linked_without_second_posting PASSED [ 88%]
+tests/test_stage286_accounting_intake.py::Stage286AccountingIntakeTests::test_vat_document_reclassifies_only_after_posted_source_journal PASSED [ 92%]
+tests/test_stage286_accounting_intake.py::Stage286AccountingIntakeTests::test_vat_document_requires_posted_source_journal PASSED [ 96%]
+tests/test_stage286_accounting_intake.py::Stage286AccountingIntakeTests::test_vat_form_uses_existing_transaction_selector_not_manual_id PASSED [100%]
+
+============================== 25 passed in 2.64s ==============================
+BATCH 7 EXIT=0 ELAPSED=4.2s
+
+========== SHARD 1/4 BATCH 8 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 10 items
+
+tests/test_stage28_management_dashboard.py::Stage28ManagementDashboardTests::test_kpis_refresh_from_reporting_summary PASSED [ 10%]
+tests/test_stage28_management_dashboard.py::Stage28ManagementDashboardTests::test_reports_screen_has_daily_and_monthly_kpis PASSED [ 20%]
+tests/test_stage295_captain_payment_cancellation.py::Stage295CaptainPaymentCancellationTests::test_cancellation_preserves_original_posts_balanced_reversal_and_allows_repayment PASSED [ 30%]
+tests/test_stage299_action_permissions.py::test_third_party_boat_rental_has_expense_create_route PASSED [ 40%]
+tests/test_stage299_action_permissions.py::test_refund_accepts_finance_or_expense_entry_permission PASSED [ 50%]
+tests/test_stage299_action_permissions.py::test_expense_role_has_expense_create_not_journal_create PASSED [ 60%]
+tests/test_stage302_maintenance_and_refund_fields.py::test_maintenance_request_persists_all_print_form_details PASSED [ 70%]
+tests/test_stage302_maintenance_and_refund_fields.py::test_refund_source_actual_date_column_is_migrated PASSED [ 80%]
+tests/test_stage305_treasury_vouchers.py::test_general_receipt_and_payment_are_numbered_and_balanced PASSED [ 90%]
+tests/test_stage305_treasury_vouchers.py::test_general_voucher_rejects_cash_as_offset_and_zero PASSED [100%]
+
+============================== 10 passed in 1.65s ==============================
+BATCH 8 EXIT=0 ELAPSED=3.2s
+
+========== SHARD 1/4 BATCH 9 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 14 items
+
+tests/test_stage309_staff_settlement_ui.py::test_staff_center_exposes_advances_and_final_settlement_workspace PASSED [  7%]
+tests/test_stage309_staff_settlement_ui.py::test_staff_advance_form_links_to_internal_staff_id PASSED [ 14%]
+tests/test_stage309_staff_settlement_ui.py::test_final_settlement_ui_uses_database_posting_and_receipt_functions PASSED [ 21%]
+tests/test_stage313_staff_settlement_dossier.py::test_settlement_dossier_contains_payments_and_advance_allocation PASSED [ 28%]
+tests/test_stage313_staff_settlement_dossier.py::test_missing_settlement_dossier_is_rejected PASSED [ 35%]
+tests/test_stage319_release_artifact_gate.py::test_application_installer_and_build_stage_are_aligned PASSED [ 42%]
+tests/test_stage319_release_artifact_gate.py::test_windows_build_fails_if_exe_setup_or_complete_app_bundle_is_missing PASSED [ 50%]
+tests/test_stage319_release_artifact_gate.py::test_staff_and_treasury_custom_windows_have_close_or_cancel_actions PASSED [ 57%]
+tests/test_stage322_rowing_monthly_payroll_autofill.py::Stage322RowingMonthlyPayrollTests::test_monthly_payroll_sums_only_completed_rowing_session_rates PASSED [ 64%]
+tests/test_stage322_rowing_monthly_payroll_autofill.py::Stage322RowingMonthlyPayrollTests::test_no_session_means_no_monthly_entitlement PASSED [ 71%]
+tests/test_stage327_rtl_reports_and_journal_customer.py::test_stage330_version_and_stage_are_aligned PASSED [ 78%]
+tests/test_stage327_rtl_reports_and_journal_customer.py::test_journal_report_includes_customer_or_trainee_name PASSED [ 85%]
+tests/test_stage327_rtl_reports_and_journal_customer.py::test_all_shared_table_pages_render_columns_right_to_left PASSED [ 92%]
+tests/test_stage327_rtl_reports_and_journal_customer.py::test_excel_and_print_exports_reverse_columns_for_rtl PASSED [100%]
+
+============================== 14 passed in 1.42s ==============================
+BATCH 9 EXIT=0 ELAPSED=2.9s
+
+========== SHARD 1/4 BATCH 10 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 19 items
+
+tests/test_stage330_requested_three_fixes.py::test_rowing_monthly_amount_fields_auto_fill_from_recorded_session_rates PASSED [  5%]
+tests/test_stage330_requested_three_fixes.py::test_rowing_monthly_payout_is_linked_to_expense_register_and_report_avoids_double_count PASSED [ 10%]
+tests/test_stage330_requested_three_fixes.py::test_boards_report_shows_live_period_calculation_before_saved_settlement PASSED [ 15%]
+tests/test_stage330_requested_three_fixes.py::test_fixed_asset_register_labels_date_and_value_clearly PASSED [ 21%]
+tests/test_stage330_requested_three_fixes.py::test_stage330_release_identity_matches_application_build_and_installer PASSED [ 26%]
+tests/test_stage339_paid_wages_only_in_activity_reports.py::Stage339PaidWagesOnlyInActivityReports::test_kayak_daily_report_uses_cash_payment_not_operational_rate PASSED [ 31%]
+tests/test_stage339_paid_wages_only_in_activity_reports.py::Stage339PaidWagesOnlyInActivityReports::test_rowing_daily_report_uses_payment_date_not_session_rate PASSED [ 36%]
+tests/test_stage339_paid_wages_only_in_activity_reports.py::Stage339PaidWagesOnlyInActivityReports::test_rowing_pnl_does_not_expense_session_rates PASSED [ 42%]
+tests/test_stage343_legacy_wage_reconciliation.py::Stage343LegacyWageReconciliationTests::test_date_filter_excludes_other_periods PASSED [ 47%]
+tests/test_stage343_legacy_wage_reconciliation.py::Stage343LegacyWageReconciliationTests::test_invalid_date_range_is_rejected PASSED [ 52%]
+tests/test_stage343_legacy_wage_reconciliation.py::Stage343LegacyWageReconciliationTests::test_read_only_report_lists_legacy_lines_and_totals PASSED [ 57%]
+tests/test_stage347_historical_date_cross_platform.py::test_historical_dates_parse_in_all_supported_formats PASSED [ 63%]
+tests/test_stage347_historical_date_cross_platform.py::test_historical_date_display_is_zero_padded_and_platform_independent PASSED [ 68%]
+tests/test_stage347_historical_date_cross_platform.py::test_invalid_and_impossible_dates_are_rejected PASSED [ 73%]
+tests/test_stage347_historical_date_cross_platform.py::test_release_identity_is_current_release_identity PASSED [ 78%]
+tests/test_stage352_fixed_asset_disposal.py::test_fixed_asset_sale_posts_gain_and_deactivates_asset PASSED [ 84%]
+tests/test_stage352_fixed_asset_disposal.py::test_fixed_asset_disposal_without_proceeds_posts_loss PASSED [ 89%]
+tests/test_stage352_fixed_asset_disposal.py::test_fixed_asset_cannot_be_disposed_twice PASSED [ 94%]
+tests/test_stage352_fixed_asset_disposal.py::test_fixed_asset_disposal_respects_closed_period PASSED [100%]
+
+============================== 19 passed in 4.63s ==============================
+BATCH 10 EXIT=0 ELAPSED=6.3s
+
+========== SHARD 1/4 BATCH 11 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 23 items
+
+tests/test_stage356_transport_allowance_correction.py::Stage356TransportCorrectionTests::test_cancel_reverses_journal_and_keeps_original_detail PASSED [  4%]
+tests/test_stage356_transport_allowance_correction.py::Stage356TransportCorrectionTests::test_cancellation_requires_reason PASSED [  8%]
+tests/test_stage356_transport_allowance_correction.py::Stage356TransportCorrectionTests::test_cancelled_allowance_is_excluded_from_active_summary PASSED [ 13%]
+tests/test_stage356_transport_allowance_correction.py::Stage356TransportCorrectionTests::test_duplicate_cancellation_is_rejected PASSED [ 17%]
+tests/test_stage356_transport_allowance_correction.py::Stage356TransportCorrectionTests::test_owner_statement_preview_uses_actual_boat_days PASSED [ 21%]
+tests/test_stage356_transport_allowance_correction.py::Stage356TransportCorrectionTests::test_ui_exposes_reversal_not_delete PASSED [ 26%]
+tests/test_stage359_fixed_asset_statistics.py::test_asset_statistics_separates_owned_assets_equipment_and_custody PASSED [ 30%]
+tests/test_stage359_fixed_asset_statistics.py::test_asset_statistics_does_not_add_unowned_equipment_to_asset_cost PASSED [ 34%]
+tests/test_stage363_approved_form_integration.py::Stage363ApprovedFormIntegrationTests::test_deleting_one_revenue_reverses_only_its_immediate_captain_payment PASSED [ 39%]
+tests/test_stage363_approved_form_integration.py::Stage363ApprovedFormIntegrationTests::test_editing_immediately_paid_rate_updates_original_payment_and_balanced_journal PASSED [ 43%]
+tests/test_stage363_approved_form_integration.py::Stage363ApprovedFormIntegrationTests::test_expense_dictionary_has_thirteen_main_categories_and_linked_subcategories PASSED [ 47%]
+tests/test_stage363_approved_form_integration.py::Stage363ApprovedFormIntegrationTests::test_kayak_owner_month_settlement_can_be_paid_by_bank_transfer PASSED [ 52%]
+tests/test_stage363_approved_form_integration.py::Stage363ApprovedFormIntegrationTests::test_kayak_rate_is_paid_immediately_per_revenue_even_same_captain_same_day PASSED [ 56%]
+tests/test_stage363_approved_form_integration.py::Stage363ApprovedFormIntegrationTests::test_maximum_five_kayak_captains_plus_launch_and_reject_sixth PASSED [ 60%]
+tests/test_stage363_approved_form_integration.py::Stage363ApprovedFormIntegrationTests::test_native_forms_have_edit_delete_and_approved_payment_behaviors PASSED [ 65%]
+tests/test_stage369_approved_forms_regression.py::test_approved_forms_have_native_application_routes PASSED [ 69%]
+tests/test_stage369_approved_forms_regression.py::test_revenue_workspace_protects_required_fields_from_saved_designer_styles PASSED [ 73%]
+tests/test_stage369_approved_forms_regression.py::test_stage369_release_identity_is_aligned PASSED [ 78%]
+tests/test_stage39_contact_profiles.py::ContactProfilesTests::test_captain_opt_out_clears_consent_timestamp PASSED [ 82%]
+tests/test_stage39_contact_profiles.py::ContactProfilesTests::test_customer_default_is_not_opted_in PASSED [ 86%]
+tests/test_stage39_contact_profiles.py::ContactProfilesTests::test_customer_opt_in_and_profile_edit_are_audited PASSED [ 91%]
+tests/test_stage39_contact_profiles.py::ContactProfilesTests::test_ui_exposes_contact_and_consent_fields PASSED [ 95%]
+tests/test_stage39_contact_profiles.py::ContactProfilesTests::test_unknown_profile_kind_rejected PASSED [100%]
+
+============================== 23 passed in 6.84s ==============================
+BATCH 11 EXIT=0 ELAPSED=8.7s
+
+========== SHARD 1/4 BATCH 12 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 30 items
+
+tests/test_stage43_universal_date_correction.py::Stage43UniversalDateCorrectionTests::test_amount_changes_remain_blocked PASSED [  3%]
+tests/test_stage43_universal_date_correction.py::Stage43UniversalDateCorrectionTests::test_generic_captain_payment_date_edit_is_blocked PASSED [  6%]
+tests/test_stage43_universal_date_correction.py::Stage43UniversalDateCorrectionTests::test_ui_limits_date_editing_to_operational_workspaces PASSED [ 10%]
+tests/test_stage47_source_financial_correction.py::SourceFinancialCorrectionTests::test_captain_linked_expense_and_other_source_types_blocked PASSED [ 13%]
+tests/test_stage47_source_financial_correction.py::SourceFinancialCorrectionTests::test_closed_period_blocked PASSED [ 16%]
+tests/test_stage47_source_financial_correction.py::SourceFinancialCorrectionTests::test_duplicate_source_correction_blocked PASSED [ 20%]
+tests/test_stage47_source_financial_correction.py::SourceFinancialCorrectionTests::test_expense_source_and_journal_corrected PASSED [ 23%]
+tests/test_stage47_source_financial_correction.py::SourceFinancialCorrectionTests::test_generic_date_edit_blocked_after_financial_correction PASSED [ 26%]
+tests/test_stage47_source_financial_correction.py::SourceFinancialCorrectionTests::test_invalid_split_rolls_back_everything PASSED [ 30%]
+tests/test_stage47_source_financial_correction.py::SourceFinancialCorrectionTests::test_legacy_original_date_before_system_start_can_be_corrected PASSED [ 33%]
+tests/test_stage47_source_financial_correction.py::SourceFinancialCorrectionTests::test_revenue_source_and_journal_corrected_atomically PASSED [ 36%]
+tests/test_stage47_source_financial_correction.py::ExactLegacyDateCorrectionRegressionTests::test_screenshot_case_2016_record_corrected_to_11_june_2026 PASSED [ 40%]
+tests/test_stage47_source_financial_correction.py::Stage252FinancialCorrectionSafetyTests::test_discounted_revenue_correction_preserves_balanced_original_journal PASSED [ 43%]
+tests/test_stage47_source_financial_correction.py::Stage252FinancialCorrectionSafetyTests::test_financial_correction_rejects_non_admin PASSED [ 46%]
+tests/test_stage47_source_financial_correction.py::Stage252FinancialCorrectionSafetyTests::test_waffarha_correction_keeps_ten_percent_commission_balanced PASSED [ 50%]
+tests/test_stage50_subscription_correction.py::SubscriptionCorrectionTests::test_cannot_reduce_below_refunds PASSED [ 53%]
+tests/test_stage50_subscription_correction.py::SubscriptionCorrectionTests::test_duplicate_correction_blocked PASSED [ 56%]
+tests/test_stage50_subscription_correction.py::SubscriptionCorrectionTests::test_subscription_source_and_journal_corrected_atomically PASSED [ 60%]
+tests/test_stage50_subscription_correction.py::SubscriptionCorrectionTests::test_wrong_method_account_rejected_without_change PASSED [ 63%]
+tests/test_stage55_rowing_customer_attendance.py::Stage55RowingCustomerAttendanceTests::test_attendance_is_recorded_even_without_subscription PASSED [ 66%]
+tests/test_stage55_rowing_customer_attendance.py::Stage55RowingCustomerAttendanceTests::test_each_customer_has_separate_attendance_and_subscription_is_consumed PASSED [ 70%]
+tests/test_stage55_rowing_customer_attendance.py::Stage55RowingCustomerAttendanceTests::test_subscription_cannot_be_used_for_another_customer PASSED [ 73%]
+tests/test_stage59_booking_finance_controls.py::Stage59BookingFinanceControlsTests::test_day_close_becomes_ready_after_captain_rates_are_recorded PASSED [ 76%]
+tests/test_stage59_booking_finance_controls.py::Stage59BookingFinanceControlsTests::test_day_close_reports_missing_kayak_captain_rates PASSED [ 80%]
+tests/test_stage59_booking_finance_controls.py::Stage59BookingFinanceControlsTests::test_deposit_cannot_exceed_balance_or_use_unapproved_discount PASSED [ 83%]
+tests/test_stage59_booking_finance_controls.py::Stage59BookingFinanceControlsTests::test_deposit_is_applied_to_revenue_when_booking_is_executed PASSED [ 86%]
+tests/test_stage59_booking_finance_controls.py::Stage59BookingFinanceControlsTests::test_deposit_posts_cash_against_customer_advance_liability PASSED [ 90%]
+tests/test_stage59_booking_finance_controls.py::Stage59BookingFinanceControlsTests::test_discount_approval_is_audited_and_not_repeatable PASSED [ 93%]
+tests/test_stage59_booking_finance_controls.py::Stage59BookingFinanceControlsTests::test_reception_links_existing_booking_and_blocks_duplicate_revenue PASSED [ 96%]
+tests/test_stage59_booking_finance_controls.py::Stage59BookingFinanceControlsTests::test_reception_rejects_wrong_customer_for_booking PASSED [100%]
+
+============================= 30 passed in 10.33s ==============================
+BATCH 12 EXIT=0 ELAPSED=11.9s
+
+========== SHARD 1/4 BATCH 13 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 26 items
+
+tests/test_stage62_customer_segregation.py::Stage62CustomerSegregationTests::test_assign_is_idempotent_and_audited PASSED [  3%]
+tests/test_stage62_customer_segregation.py::Stage62CustomerSegregationTests::test_invalid_segment_is_rejected PASSED [  7%]
+tests/test_stage62_customer_segregation.py::Stage62CustomerSegregationTests::test_kayak_and_rowing_lists_are_separate PASSED [ 11%]
+tests/test_stage62_customer_segregation.py::Stage62CustomerSegregationTests::test_kayak_reception_automatically_classifies_customer PASSED [ 15%]
+tests/test_stage62_customer_segregation.py::Stage62CustomerSegregationTests::test_legacy_name_only_records_are_backfilled_only_when_name_is_unique PASSED [ 19%]
+tests/test_stage62_customer_segregation.py::Stage62CustomerSegregationTests::test_migration_backfills_rowing_membership_from_linked_attendance PASSED [ 23%]
+tests/test_stage62_customer_segregation.py::Stage62CustomerSegregationTests::test_old_unclassified_customers_are_not_assigned_to_both_lists PASSED [ 26%]
+tests/test_stage62_customer_segregation.py::Stage62CustomerSegregationTests::test_rowing_subscription_rejects_unclassified_customer_without_auto_assignment PASSED [ 30%]
+tests/test_stage62_customer_segregation.py::Stage62CustomerSegregationTests::test_same_person_can_be_in_both_segments_without_duplicate_customer_record PASSED [ 34%]
+tests/test_stage62_customer_segregation.py::Stage62CustomerSegregationTests::test_ui_exposes_separate_customer_pages_and_rowing_picker_filter PASSED [ 38%]
+tests/test_stage66_customer_followup_and_rowing_ui.py::Stage66CustomerFollowupTests::test_invalid_party_size_is_rejected PASSED [ 42%]
+tests/test_stage66_customer_followup_and_rowing_ui.py::Stage66CustomerFollowupTests::test_last_rowing_date_and_group_size_come_from_actual_session PASSED [ 46%]
+tests/test_stage66_customer_followup_and_rowing_ui.py::Stage66CustomerFollowupTests::test_new_customer_can_be_created_with_first_visit PASSED [ 50%]
+tests/test_stage66_customer_followup_and_rowing_ui.py::Stage66CustomerFollowupTests::test_subscription_form_uses_customer_profile_and_plan_details PASSED [ 53%]
+tests/test_stage66_customer_followup_and_rowing_ui.py::Stage66CustomerFollowupTests::test_ui_prompts_for_party_size_and_exposes_history PASSED [ 57%]
+tests/test_stage66_customer_followup_and_rowing_ui.py::Stage66CustomerFollowupTests::test_visit_history_stores_date_activity_and_group_size PASSED [ 61%]
+tests/test_stage73_suppliers_and_platform_receivables.py::Stage73SuppliersAndPlatformReceivablesTests::test_duplicate_external_platform_reference_is_rejected PASSED [ 65%]
+tests/test_stage73_suppliers_and_platform_receivables.py::Stage73SuppliersAndPlatformReceivablesTests::test_supplier_and_platform_pages_are_wired_to_navigation_and_permissions PASSED [ 69%]
+tests/test_stage73_suppliers_and_platform_receivables.py::Stage73SuppliersAndPlatformReceivablesTests::test_supplier_registry_and_expense_link_field_exist PASSED [ 73%]
+tests/test_stage73_suppliers_and_platform_receivables.py::Stage73SuppliersAndPlatformReceivablesTests::test_talabat_and_tribs_services_post_balanced_receivables_and_partial_collections PASSED [ 76%]
+tests/test_stage77_daily_operations.py::Stage77DailyOperationsTests::test_close_day_and_block_reopening_closed_day PASSED [ 80%]
+tests/test_stage77_daily_operations.py::Stage77DailyOperationsTests::test_invalid_activity_and_date_rejected PASSED [ 84%]
+tests/test_stage77_daily_operations.py::Stage77DailyOperationsTests::test_kayak_and_rowing_days_are_separate PASSED [ 88%]
+tests/test_stage77_daily_operations.py::Stage77DailyOperationsTests::test_kayak_close_blocked_when_permit_is_open PASSED [ 92%]
+tests/test_stage77_daily_operations.py::Stage77DailyOperationsTests::test_open_rowing_day_and_idempotent_reopen_while_open PASSED [ 96%]
+tests/test_stage82_revenue_expense_and_kayak_rate_ui.py::Stage82RevenueExpenseAndKayakRateUITests::test_revenue_expense_edit_and_kayak_rate_report_are_exposed PASSED [100%]
+
+============================== 26 passed in 8.21s ==============================
+BATCH 13 EXIT=0 ELAPSED=9.8s
+
+========== SHARD 1/4 BATCH 14 (3 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 18 items
+
+tests/test_stage90_permission_routing.py::Stage90PermissionRoutingTests::test_new_financial_actions_are_registered PASSED [  5%]
+tests/test_stage97_expense_subcategories.py::ExpenseSubcategoryStage97Tests::test_all_expense_subcategories_have_active_expense_accounts_and_legacy_bridge PASSED [ 11%]
+tests/test_stage97_expense_subcategories.py::ExpenseSubcategoryStage97Tests::test_all_requested_main_categories_and_subcategories_are_seeded PASSED [ 16%]
+tests/test_stage97_expense_subcategories.py::ExpenseSubcategoryStage97Tests::test_capex_advances_and_transfers_are_not_misclassified_as_expenses PASSED [ 22%]
+tests/test_stage97_expense_subcategories.py::ExpenseSubcategoryStage97Tests::test_migration_is_idempotent_and_does_not_duplicate_subcategories PASSED [ 27%]
+tests/test_windows_packaging_config.py::WindowsPackagingConfigTests::test_build_fails_when_inno_setup_is_missing PASSED [ 33%]
+tests/test_windows_packaging_config.py::WindowsPackagingConfigTests::test_build_invokes_post_build_verifier PASSED [ 38%]
+tests/test_windows_packaging_config.py::WindowsPackagingConfigTests::test_build_requires_python_311_x64 PASSED [ 44%]
+tests/test_windows_packaging_config.py::WindowsPackagingConfigTests::test_build_runs_pytest_suite_and_declares_pytest_dependency PASSED [ 50%]
+tests/test_windows_packaging_config.py::WindowsPackagingConfigTests::test_expected_setup_filename_is_consistent PASSED [ 55%]
+tests/test_windows_packaging_config.py::WindowsPackagingConfigTests::test_handoff_distinguishes_hash_check_from_acceptance_test PASSED [ 61%]
+tests/test_windows_packaging_config.py::WindowsPackagingConfigTests::test_hidden_launcher_build_does_not_wait_on_pause PASSED [ 66%]
+tests/test_windows_packaging_config.py::WindowsPackagingConfigTests::test_installer_defaults_to_arabic_language PASSED [ 72%]
+tests/test_windows_packaging_config.py::WindowsPackagingConfigTests::test_installer_does_not_bundle_user_database PASSED [ 77%]
+tests/test_windows_packaging_config.py::WindowsPackagingConfigTests::test_post_build_verifier_checks_both_artifacts_and_hashes PASSED [ 83%]
+tests/test_windows_packaging_config.py::WindowsPackagingConfigTests::test_pyinstaller_collects_pyodbc PASSED [ 88%]
+tests/test_windows_packaging_config.py::WindowsPackagingConfigTests::test_source_runner_installs_access_runtime_dependency PASSED [ 94%]
+tests/test_windows_packaging_config.py::WindowsPackagingConfigTests::test_windows_handoff_uses_current_release_version PASSED [100%]
+
+============================== 18 passed in 1.29s ==============================
+BATCH 14 EXIT=0 ELAPSED=2.9s
+
+========== SHARD 2/4 BATCH 15 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 20 items
+
+tests/test_backup_and_admin_safety.py::BackupAndAdminSafetyTests::test_backup_is_created_and_integrity_checked PASSED [  5%]
+tests/test_backup_and_admin_safety.py::BackupAndAdminSafetyTests::test_backup_source_remains_unchanged PASSED [ 10%]
+tests/test_backup_and_admin_safety.py::BackupAndAdminSafetyTests::test_repeated_backups_have_unique_names PASSED [ 15%]
+tests/test_backup_and_admin_safety.py::BackupAndAdminSafetyTests::test_user_admin_screen_has_admin_only_gate PASSED [ 20%]
+tests/test_expense_taxonomy_manager.py::ExpenseTaxonomyManagerTests::test_deactivation_preserves_category_record PASSED [ 25%]
+tests/test_expense_taxonomy_manager.py::ExpenseTaxonomyManagerTests::test_invalid_expense_account_is_rejected PASSED [ 30%]
+tests/test_expense_taxonomy_manager.py::ExpenseTaxonomyManagerTests::test_main_and_subcategory_codes_are_generated_and_listed PASSED [ 35%]
+tests/test_global_date_handling.py::GlobalDateHandlingTests::test_all_supported_formats_parse_to_same_date PASSED [ 40%]
+tests/test_global_date_handling.py::GlobalDateHandlingTests::test_display_uses_day_month_year PASSED [ 45%]
+tests/test_global_date_handling.py::GlobalDateHandlingTests::test_form_date_fields_are_normalized PASSED [ 50%]
+tests/test_global_date_handling.py::GlobalDateHandlingTests::test_invalid_calendar_date_is_rejected PASSED [ 55%]
+tests/test_global_date_handling.py::GlobalDateHandlingTests::test_reversed_date_range_is_rejected PASSED [ 60%]
+tests/test_monthly_activity_registry.py::MonthlyActivityRegistryTests::test_default_month_filter_uses_recorded_date_and_retains_operation_date PASSED [ 65%]
+tests/test_monthly_activity_registry.py::MonthlyActivityRegistryTests::test_kayak_accrual_month_filter_uses_the_assignment_registration_timestamp PASSED [ 70%]
+tests/test_monthly_activity_registry.py::MonthlyActivityRegistryTests::test_kayak_registry_separates_revenue_accrual_and_actual_daily_payment PASSED [ 75%]
+tests/test_monthly_activity_registry.py::MonthlyActivityRegistryTests::test_monthly_registry_rejects_invalid_activity_and_period PASSED [ 80%]
+tests/test_monthly_activity_registry.py::MonthlyActivityRegistryTests::test_rowing_registry_lists_sessions_subscriptions_and_monthly_settlements PASSED [ 85%]
+tests/test_reporting_details.py::ReportingDetailsTests::test_customer_and_kayak_captain_detail_by_period PASSED [ 90%]
+tests/test_reporting_details.py::ReportingDetailsTests::test_invalid_period_rejected PASSED [ 95%]
+tests/test_reporting_details.py::ReportingDetailsTests::test_outside_period_is_excluded PASSED [100%]
+
+============================== 20 passed in 4.57s ==============================
+BATCH 15 EXIT=0 ELAPSED=6.3s
+
+========== SHARD 2/4 BATCH 16 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 23 items
+
+tests/test_stage101_activity_wage_ratio.py::Stage101ActivityWageRatioTests::test_empty_income_has_zero_percent_and_reversed_period_is_rejected PASSED [  4%]
+tests/test_stage101_activity_wage_ratio.py::Stage101ActivityWageRatioTests::test_report_uses_paid_wages_only_and_excludes_operational_rates PASSED [  8%]
+tests/test_stage101_activity_wage_ratio.py::Stage101ActivityWageRatioTests::test_rowing_subscription_sales_are_included_as_rowing_income PASSED [ 13%]
+tests/test_stage101_activity_wage_ratio.py::Stage101ActivityWageRatioTests::test_ui_exposes_period_report_and_exports PASSED [ 17%]
+tests/test_stage105_master_record_ui_wiring.py::Stage105MasterRecordUIWiringTests::test_archive_restore_confirms_history_is_preserved PASSED [ 21%]
+tests/test_stage105_master_record_ui_wiring.py::Stage105MasterRecordUIWiringTests::test_boats_have_edit_and_archive_restore_actions PASSED [ 26%]
+tests/test_stage105_master_record_ui_wiring.py::Stage105MasterRecordUIWiringTests::test_captains_have_edit_and_archive_restore_actions PASSED [ 30%]
+tests/test_stage105_master_record_ui_wiring.py::Stage105MasterRecordUIWiringTests::test_master_edit_does_not_require_user_reason_and_uses_allow_list PASSED [ 34%]
+tests/test_stage105_master_record_ui_wiring.py::Stage105MasterRecordUIWiringTests::test_suppliers_list_includes_inactive_and_has_management_actions PASSED [ 39%]
+tests/test_stage109_supplier_invoice_reconciliation.py::SupplierInvoiceReconciliationStage109Tests::test_detects_duplicate_journal PASSED [ 43%]
+tests/test_stage109_supplier_invoice_reconciliation.py::SupplierInvoiceReconciliationStage109Tests::test_detects_missing_journal PASSED [ 47%]
+tests/test_stage109_supplier_invoice_reconciliation.py::SupplierInvoiceReconciliationStage109Tests::test_detects_wrong_journal_amount PASSED [ 52%]
+tests/test_stage109_supplier_invoice_reconciliation.py::SupplierInvoiceReconciliationStage109Tests::test_matching_supplier_invoice_and_journal PASSED [ 56%]
+tests/test_stage109_supplier_invoice_reconciliation.py::SupplierInvoiceReconciliationStage109Tests::test_period_and_supplier_filters PASSED [ 60%]
+tests/test_stage109_supplier_invoice_reconciliation.py::SupplierInvoiceReconciliationStage109Tests::test_ui_has_supplier_reconciliation_action_and_exports PASSED [ 65%]
+tests/test_stage124_captain_payment_clipboard_autocomplete.py::Stage124CaptainPaymentClipboardTests::test_captain_name_is_resolved_to_registered_id_before_save PASSED [ 69%]
+tests/test_stage124_captain_payment_clipboard_autocomplete.py::Stage124CaptainPaymentClipboardTests::test_form_dialog_supports_editable_combo_and_multiline_notes PASSED [ 73%]
+tests/test_stage124_captain_payment_clipboard_autocomplete.py::Stage124CaptainPaymentClipboardTests::test_six_captain_fields_support_clipboard_paste_and_autocomplete PASSED [ 78%]
+tests/test_stage124_captain_payment_clipboard_autocomplete.py::Stage124CaptainPaymentClipboardTests::test_wage_type_and_cash_account_are_validated PASSED [ 82%]
+tests/test_stage127_cash_only_captain_wages.py::Stage127CashOnlyCaptainWageTests::test_captain_payment_screen_uses_locked_cash_only_field PASSED [ 86%]
+tests/test_stage127_cash_only_captain_wages.py::Stage127CashOnlyCaptainWageTests::test_correction_rejects_legacy_non_cash_captain_payment_even_when_account_not_changed PASSED [ 91%]
+tests/test_stage127_cash_only_captain_wages.py::Stage127CashOnlyCaptainWageTests::test_regular_expense_api_rejects_both_captain_wage_accounts
+tests/test_stage127_cash_only_captain_wages.py::Stage127CashOnlyCaptainWageTests::test_regular_expense_api_rejects_both_captain_wage_accounts PASSED [ 95%]
+tests/test_stage127_cash_only_captain_wages.py::Stage127CashOnlyCaptainWageTests::test_regular_expenses_remain_available_on_other_accounts PASSED [100%]
+
+==================== 23 passed, 2 subtests passed in 4.53s =====================
+BATCH 16 EXIT=0 ELAPSED=6.2s
+
+========== SHARD 2/4 BATCH 17 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 15 items
+
+tests/test_stage139_revenue_toolbar.py::Stage139RevenueToolbarTests::test_recent_revenue_tree_is_wired_to_existing_selection_actions PASSED [  6%]
+tests/test_stage139_revenue_toolbar.py::Stage139RevenueToolbarTests::test_revenue_screen_has_full_action_toolbar_and_kayak_rate_shortcut PASSED [ 13%]
+tests/test_stage143_unified_approved_ui.py::Stage143UnifiedApprovedUITests::test_action_buttons_are_framed_and_compact PASSED [ 20%]
+tests/test_stage143_unified_approved_ui.py::Stage143UnifiedApprovedUITests::test_revenue_expense_rowing_and_captain_lists_share_table_page PASSED [ 26%]
+tests/test_stage143_unified_approved_ui.py::Stage143UnifiedApprovedUITests::test_shared_lists_use_approved_typography_and_colors PASSED [ 33%]
+tests/test_stage143_unified_approved_ui.py::Stage143UnifiedApprovedUITests::test_version_is_consistent PASSED [ 40%]
+tests/test_stage149_expense_register_traceability.py::Stage149ExpenseRegisterTests::test_expense_date_is_normalized_before_database_save PASSED [ 46%]
+tests/test_stage149_expense_register_traceability.py::Stage149ExpenseRegisterTests::test_register_shows_activity_and_supplier PASSED [ 53%]
+tests/test_stage149_expense_register_traceability.py::Stage149ExpenseRegisterTests::test_register_shows_all_payment_channels_and_total PASSED [ 60%]
+tests/test_stage153_historical_transaction_intake.py::Stage153HistoricalTransactionIntakeTests::test_closed_historical_period_still_blocks_posting PASSED [ 66%]
+tests/test_stage153_historical_transaction_intake.py::Stage153HistoricalTransactionIntakeTests::test_revenue_expense_and_subscription_accept_prior_year_dates PASSED [ 73%]
+tests/test_stage159_activity_aware_recent_revenues.py::Stage159ActivityAwareRecentRevenueTests::test_recent_title_tracks_selected_activity PASSED [ 80%]
+tests/test_stage159_activity_aware_recent_revenues.py::Stage159ActivityAwareRecentRevenueTests::test_rowing_recent_list_includes_subscription_sales_and_direct_revenue PASSED [ 86%]
+tests/test_stage159_activity_aware_recent_revenues.py::Stage159ActivityAwareRecentRevenueTests::test_rowing_sessions_are_not_misrepresented_as_cash_revenue PASSED [ 93%]
+tests/test_stage159_activity_aware_recent_revenues.py::Stage159ActivityAwareRecentRevenueTests::test_switching_to_rowing_refreshes_recent_panel_before_rowing_shortcut_returns PASSED [100%]
+
+============================== 15 passed in 0.80s ==============================
+BATCH 17 EXIT=0 ELAPSED=2.4s
+
+========== SHARD 2/4 BATCH 18 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 13 items
+
+tests/test_stage163_boat_rental_expense.py::Stage163BoatRentalExpenseTests::test_creates_expense_supplier_detail_and_balanced_journal PASSED [  7%]
+tests/test_stage163_boat_rental_expense.py::Stage163BoatRentalExpenseTests::test_rejects_wrong_total_and_missing_lessor_phone PASSED [ 15%]
+tests/test_stage165_revenue_platform_and_lanch.py::test_platform_selection_maps_each_platform_to_its_own_accounting_code PASSED [ 23%]
+tests/test_stage165_revenue_platform_and_lanch.py::test_lanch_remains_supported_and_is_visible_as_a_revenue_tile PASSED [ 30%]
+tests/test_stage169_operation_date_sync.py::Stage169OperationDateSyncTests::test_kayak_dashboard_and_recent_register_share_water_entry_date PASSED [ 38%]
+tests/test_stage169_operation_date_sync.py::Stage169OperationDateSyncTests::test_kayak_recent_register_uses_selected_operation_date PASSED [ 46%]
+tests/test_stage169_operation_date_sync.py::Stage169OperationDateSyncTests::test_release_version_is_consistent PASSED [ 53%]
+tests/test_stage169_operation_date_sync.py::Stage169OperationDateSyncTests::test_switching_activity_resets_date_to_last_saved_operation_date PASSED [ 61%]
+tests/test_stage174_exact_revenue_rtl_layout.py::Stage174ExactRevenueRtlLayoutTests::test_reference_panel_proportions_and_maximized_window PASSED [ 69%]
+tests/test_stage174_exact_revenue_rtl_layout.py::Stage174ExactRevenueRtlLayoutTests::test_release_version PASSED [ 76%]
+tests/test_stage174_exact_revenue_rtl_layout.py::Stage174ExactRevenueRtlLayoutTests::test_revenue_ui_shapes_arabic_without_mutating_input_values PASSED [ 84%]
+tests/test_stage179_manual_kayak_owner_allocation.py::Stage179ManualKayakAllocationTests::test_more_than_seventeen_boats_is_rejected PASSED [ 92%]
+tests/test_stage179_manual_kayak_owner_allocation.py::Stage179ManualKayakAllocationTests::test_uses_cash_revenue_and_user_entered_boats_and_days PASSED [100%]
+
+============================== 13 passed in 1.50s ==============================
+BATCH 18 EXIT=0 ELAPSED=3.2s
+
+========== SHARD 2/4 BATCH 19 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 13 items
+
+tests/test_stage183_party_statement_ui.py::Stage183PartyStatementUITests::test_accounts_workspace_exposes_party_statement PASSED [  7%]
+tests/test_stage183_party_statement_ui.py::Stage183PartyStatementUITests::test_statement_has_date_filter_excel_and_pdf_actions PASSED [ 15%]
+tests/test_stage191_supplier_discount_classification.py::SupplierDiscountClassificationStage191Tests::test_earned_settlement_discount_is_separate_income PASSED [ 23%]
+tests/test_stage191_supplier_discount_classification.py::SupplierDiscountClassificationStage191Tests::test_invalid_discount_kind_rejected_without_records PASSED [ 30%]
+tests/test_stage191_supplier_discount_classification.py::SupplierDiscountClassificationStage191Tests::test_invoice_discount_reduces_expense_cost PASSED [ 38%]
+tests/test_stage220_visual_form_designer.py::test_visual_designer_is_available_in_main_application PASSED [ 46%]
+tests/test_stage220_visual_form_designer.py::test_designer_persists_layout_outside_financial_database PASSED [ 53%]
+tests/test_stage224_reapply_saved_design_on_new_form.py::test_designer_keys_are_stable_across_recreated_forms PASSED [ 61%]
+tests/test_stage224_reapply_saved_design_on_new_form.py::test_saved_design_is_reapplied_when_new_popup_opens PASSED [ 69%]
+tests/test_stage224_reapply_saved_design_on_new_form.py::test_workspace_design_is_reapplied_after_form_layout_settles PASSED [ 76%]
+tests/test_stage228_revenue_form_scroll_visibility.py::test_revenue_form_has_vertical_and_horizontal_scrollbars PASSED [ 84%]
+tests/test_stage228_revenue_form_scroll_visibility.py::test_revenue_form_content_is_not_clipped_by_fixed_viewport PASSED [ 92%]
+tests/test_stage228_revenue_form_scroll_visibility.py::test_collection_breakdown_and_revenue_controls_remain_in_form PASSED [100%]
+
+============================== 13 passed in 0.98s ==============================
+BATCH 19 EXIT=0 ELAPSED=2.5s
+
+========== SHARD 2/4 BATCH 20 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 14 items
+
+tests/test_stage233_rowing_subscription_date_guard.py::Stage233RowingSubscriptionDateGuardTests::test_future_subscription_cannot_be_consumed_by_earlier_attendance PASSED [  7%]
+tests/test_stage233_rowing_subscription_date_guard.py::Stage233RowingSubscriptionDateGuardTests::test_future_subscription_is_not_offered_for_earlier_session PASSED [ 14%]
+tests/test_stage239_all_revenue_sources_visible.py::test_all_revenue_activities_have_source_tiles PASSED [ 21%]
+tests/test_stage239_all_revenue_sources_visible.py::test_revenue_tiles_are_sized_from_the_complete_list PASSED [ 28%]
+tests/test_stage239_all_revenue_sources_visible.py::test_each_revenue_source_uses_the_shared_save_handler PASSED [ 35%]
+tests/test_stage239_all_revenue_sources_visible.py::test_kayak_designer_protection_does_not_change_other_revenue_forms PASSED [ 42%]
+tests/test_stage245_admin_no_reason_ui.py::test_master_record_edit_does_not_request_reason PASSED [ 50%]
+tests/test_stage245_admin_no_reason_ui.py::test_subscription_correction_ui_does_not_request_reason PASSED [ 57%]
+tests/test_stage245_admin_no_reason_ui.py::test_financial_correction_helpers_accept_blank_reason PASSED [ 64%]
+tests/test_stage249_home_screen_scroll.py::test_home_screen_uses_scrollable_viewport_for_short_displays PASSED [ 71%]
+tests/test_stage249_home_screen_scroll.py::test_home_groups_and_twelve_operation_buttons_are_preserved PASSED [ 78%]
+tests/test_stage258_rowing_name_only_autocomplete.py::test_attendance_customer_names_are_displayed_without_phone_or_id PASSED [ 85%]
+tests/test_stage258_rowing_name_only_autocomplete.py::test_attendance_captains_are_name_only_and_typeable PASSED [ 92%]
+tests/test_stage258_rowing_name_only_autocomplete.py::test_subscription_dialog_customer_name_only_and_wide_centered PASSED [100%]
+
+============================== 14 passed in 0.73s ==============================
+BATCH 20 EXIT=0 ELAPSED=2.3s
+
+========== SHARD 2/4 BATCH 21 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 21 items
+
+tests/test_stage262_credit_agricole_all_forms.py::test_primary_bank_display_is_centralized_and_includes_account_number PASSED [  4%]
+tests/test_stage262_credit_agricole_all_forms.py::test_revenue_collection_and_payment_account_selectors_use_canonical_label PASSED [  9%]
+tests/test_stage262_credit_agricole_all_forms.py::test_database_migration_renames_only_account_102_without_reposting PASSED [ 14%]
+tests/test_stage262_credit_agricole_all_forms.py::test_app_and_database_python_syntax PASSED [ 19%]
+tests/test_stage275_direct_activity_register.py::test_direct_forms_include_activity_revenue_register_and_search PASSED [ 23%]
+tests/test_stage275_direct_activity_register.py::test_direct_forms_include_record_navigation_and_edit_action PASSED [ 28%]
+tests/test_stage275_direct_activity_register.py::test_saving_direct_revenue_refreshes_register_without_closing_form PASSED [ 33%]
+tests/test_stage282_installed_version_identity.py::test_application_and_installer_use_the_current_version_file PASSED [ 38%]
+tests/test_stage282_installed_version_identity.py::test_windows_build_packages_version_and_rebuilds_clean_app_folder PASSED [ 42%]
+tests/test_stage282_installed_version_identity.py::test_installer_keeps_the_same_upgrade_identity_and_external_user_data PASSED [ 47%]
+tests/test_stage285_advanced_reports.py::Stage285AdvancedReportsTests::test_asset_depreciation_posted_once PASSED [ 52%]
+tests/test_stage285_advanced_reports.py::Stage285AdvancedReportsTests::test_bank_statement_csv_import_auto_match PASSED [ 57%]
+tests/test_stage285_advanced_reports.py::Stage285AdvancedReportsTests::test_equity_changes_from_posted_journal PASSED [ 61%]
+tests/test_stage285_advanced_reports.py::Stage285AdvancedReportsTests::test_inventory_weighted_average_movements PASSED [ 66%]
+tests/test_stage285_advanced_reports.py::Stage285AdvancedReportsTests::test_payables_aging_allocates_fifo_and_due_date PASSED [ 71%]
+tests/test_stage285_advanced_reports.py::Stage285AdvancedReportsTests::test_vat_reclassification_and_report PASSED [ 76%]
+tests/test_stage287_independent_general_ledger.py::Stage287IndependentLedgerTests::test_account_statement_is_an_independent_ledger_service PASSED [ 80%]
+tests/test_stage287_independent_general_ledger.py::Stage287IndependentLedgerTests::test_detailed_trial_balance_has_opening_period_and_closing_for_each_account PASSED [ 85%]
+tests/test_stage287_independent_general_ledger.py::Stage287IndependentLedgerTests::test_detailed_trial_balance_validates_dates PASSED [ 90%]
+tests/test_stage287_independent_general_ledger.py::Stage287IndependentLedgerTests::test_detailed_trial_balance_without_start_includes_all_posted_history PASSED [ 95%]
+tests/test_stage287_independent_general_ledger.py::Stage287IndependentLedgerTests::test_ui_exposes_independent_general_ledger_and_clickthrough_from_trial_balance PASSED [100%]
+
+============================== 21 passed in 3.48s ==============================
+BATCH 21 EXIT=0 ELAPSED=5.2s
+
+========== SHARD 2/4 BATCH 22 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 19 items
+
+tests/test_stage291_comprehensive_subform_audit.py::test_every_application_child_window_uses_the_shared_resizable_shell PASSED [  5%]
+tests/test_stage291_comprehensive_subform_audit.py::test_standard_form_has_aligned_labels_visible_footer_and_wider_date_fields PASSED [ 10%]
+tests/test_stage291_comprehensive_subform_audit.py::test_all_register_pages_get_selection_detail_copy_refresh_and_output_controls PASSED [ 15%]
+tests/test_stage291_comprehensive_subform_audit.py::test_financial_register_deletion_actions_are_not_offered_for_unsupported_sources PASSED [ 21%]
+tests/test_stage291_comprehensive_subform_audit.py::test_reports_screen_defaults_to_current_month_and_keeps_output_table_visible PASSED [ 26%]
+tests/test_stage291_comprehensive_subform_audit.py::test_arabic_legacy_admin_role_is_migrated_and_can_open_general_ledger PASSED [ 31%]
+tests/test_stage291_comprehensive_subform_audit.py::test_arabic_role_aliases_do_not_grant_admin_to_non_admin_roles PASSED [ 36%]
+tests/test_stage291_comprehensive_subform_audit.py::test_owner_management_is_directly_reachable_from_dashboard_action_map PASSED [ 42%]
+tests/test_stage296_requested_models.py::Stage296RequestedModelsTests::test_app_wires_direct_kayak_name_choices_and_home_transport_button PASSED [ 47%]
+tests/test_stage296_requested_models.py::Stage296RequestedModelsTests::test_manual_boat_days_formula_includes_direct_costs_and_keeps_month_scoped_data PASSED [ 52%]
+tests/test_stage296_requested_models.py::Stage296RequestedModelsTests::test_reinitialization_is_additive_and_preserves_existing_records PASSED [ 57%]
+tests/test_stage296_requested_models.py::Stage296RequestedModelsTests::test_transport_allowance_creates_expense_detail_and_balanced_journal PASSED [ 63%]
+tests/test_stage29_collection_reconciliation.py::CollectionReconciliationTests::test_reconciliation_matches_revenue_expense_and_refund PASSED [ 68%]
+tests/test_stage29_collection_reconciliation.py::CollectionReconciliationTests::test_report_is_read_only_and_ignores_unposted_journals PASSED [ 73%]
+tests/test_stage303_staff_register.py::test_staff_register_schema_and_functions_exist PASSED [ 78%]
+tests/test_stage303_staff_register.py::test_staff_center_is_available_from_main_navigation PASSED [ 84%]
+tests/test_stage306_treasury_voucher_cancellation.py::test_cancel_voucher_preserves_original_and_posts_balanced_reversal PASSED [ 89%]
+tests/test_stage306_treasury_voucher_cancellation.py::test_cancel_voucher_requires_reason_and_prevents_duplicate PASSED [ 94%]
+tests/test_stage306_treasury_voucher_cancellation.py::test_cancel_voucher_rejects_date_before_original PASSED [100%]
+
+============================== 19 passed in 4.34s ==============================
+BATCH 22 EXIT=0 ELAPSED=5.9s
+
+========== SHARD 2/4 BATCH 23 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 12 items
+
+tests/test_stage30_income_statement.py::IncomeStatementTests::test_accepts_historical_dates_and_rejects_reversed_range PASSED [  8%]
+tests/test_stage30_income_statement.py::IncomeStatementTests::test_period_income_statement_uses_posted_entries_only PASSED [ 16%]
+tests/test_stage314_staff_exit_controls.py::test_duplicate_final_settlement_is_blocked_without_double_accrual PASSED [ 25%]
+tests/test_stage314_staff_exit_controls.py::test_approved_exit_excludes_staff_from_later_payroll PASSED [ 33%]
+tests/test_stage314_staff_exit_controls.py::test_unapproved_draft_does_not_close_service_for_payroll PASSED [ 41%]
+tests/test_stage31_accounting_integrity.py::AccountingIntegrityReviewTests::test_accepts_historical_dates_before_1900 PASSED [ 50%]
+tests/test_stage31_accounting_integrity.py::AccountingIntegrityReviewTests::test_clean_database_is_reported_as_ok_and_read_only PASSED [ 58%]
+tests/test_stage31_accounting_integrity.py::AccountingIntegrityReviewTests::test_flags_unbalanced_posted_entry_and_unknown_account_type PASSED [ 66%]
+tests/test_stage323_financial_report_and_manual_boards_days.py::test_boards_operating_days_are_manual_not_inferred_on_owner_selection PASSED [ 75%]
+tests/test_stage323_financial_report_and_manual_boards_days.py::test_consolidated_report_includes_captain_and_owner_settlement_details PASSED [ 83%]
+tests/test_stage328_simple_kayak_owner_settlement_ui.py::test_kayak_owner_settlement_has_live_due_preview_and_simple_input_guidance PASSED [ 91%]
+tests/test_stage328_simple_kayak_owner_settlement_ui.py::test_live_preview_is_not_an_accounting_approval PASSED [100%]
+
+============================== 12 passed in 2.92s ==============================
+BATCH 23 EXIT=0 ELAPSED=4.7s
+
+========== SHARD 2/4 BATCH 24 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 16 items
+
+tests/test_stage331_kayak_owner_settlement_hidden_inputs.py::test_settlement_formula_inputs_and_action_buttons_use_separate_grid_rows PASSED [  6%]
+tests/test_stage331_kayak_owner_settlement_hidden_inputs.py::test_settlement_tables_remain_below_action_bar PASSED [ 12%]
+tests/test_stage33_operational_controls.py::OperationalControlsTests::test_adjacent_sessions_are_allowed PASSED [ 18%]
+tests/test_stage33_operational_controls.py::OperationalControlsTests::test_invalid_rowing_date_rejected PASSED [ 25%]
+tests/test_stage33_operational_controls.py::OperationalControlsTests::test_overlapping_boat_session_is_rejected PASSED [ 31%]
+tests/test_stage33_operational_controls.py::OperationalControlsTests::test_overlapping_captain_on_another_boat_is_rejected PASSED [ 37%]
+tests/test_stage33_operational_controls.py::OperationalControlsTests::test_permit_invalid_date_rejected PASSED [ 43%]
+tests/test_stage33_operational_controls.py::OperationalControlsTests::test_permit_participant_count_must_match_reservation PASSED [ 50%]
+tests/test_stage33_operational_controls.py::OperationalControlsTests::test_permit_requires_active_captain_when_selected PASSED [ 56%]
+tests/test_stage344_legacy_wage_reconciliation_ui.py::test_legacy_wage_reconciliation_is_reachable_from_main_dashboard PASSED [ 62%]
+tests/test_stage344_legacy_wage_reconciliation_ui.py::test_reconciliation_ui_is_read_only_and_exportable PASSED [ 68%]
+tests/test_stage348_historical_date_display.py::test_historical_dates_display_consistently_without_strftime PASSED [ 75%]
+tests/test_stage348_historical_date_display.py::test_release_identity_stage348 PASSED [ 81%]
+tests/test_stage353_fixed_asset_maintenance.py::test_asset_maintenance_posts_expense_and_cash_and_report PASSED [ 87%]
+tests/test_stage353_fixed_asset_maintenance.py::test_maintenance_rejects_closed_period PASSED [ 93%]
+tests/test_stage353_fixed_asset_maintenance.py::test_maintenance_requires_active_asset_and_valid_expense_account PASSED [100%]
+
+============================== 16 passed in 3.81s ==============================
+BATCH 24 EXIT=0 ELAPSED=5.6s
+
+========== SHARD 2/4 BATCH 25 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 18 items
+
+tests/test_stage357_revenue_day_owner_settlement.py::test_boat_counts_and_days_are_intersected_with_positive_kayak_revenue_days PASSED [  5%]
+tests/test_stage357_revenue_day_owner_settlement.py::test_settlement_refuses_to_estimate_when_boat_usage_was_not_logged_on_revenue_days PASSED [ 11%]
+tests/test_stage357_revenue_day_owner_settlement.py::test_compact_form_displays_automatic_net_revenue_and_editable_verified_actual_counts PASSED [ 16%]
+tests/test_stage357_revenue_day_owner_settlement.py::test_approval_pays_full_owner_share_immediately_from_cash_only PASSED [ 22%]
+tests/test_stage35_audited_editing.py::AuditedEditingTests::test_customer_edit_is_audited PASSED [ 27%]
+tests/test_stage35_audited_editing.py::AuditedEditingTests::test_expense_date_edit_updates_posted_journal_date PASSED [ 33%]
+tests/test_stage35_audited_editing.py::AuditedEditingTests::test_financial_amount_edit_is_blocked PASSED [ 38%]
+tests/test_stage35_audited_editing.py::AuditedEditingTests::test_invalid_date_is_rejected PASSED [ 44%]
+tests/test_stage35_audited_editing.py::AuditedEditingTests::test_reason_is_not_required_and_audit_keeps_before_after PASSED [ 50%]
+tests/test_stage365_revenue_workspace_schema.py::test_revenue_workspace_queries_match_canonical_customer_and_reservation_schema PASSED [ 55%]
+tests/test_stage36_audit_center.py::Stage36AuditCenterTests::test_audit_center_is_read_only_and_limited PASSED [ 61%]
+tests/test_stage40_whatsapp_center.py::WhatsAppCenterTests::test_cloud_api_disabled_without_credentials PASSED [ 66%]
+tests/test_stage40_whatsapp_center.py::WhatsAppCenterTests::test_manual_link_contains_encoded_message PASSED [ 72%]
+tests/test_stage40_whatsapp_center.py::WhatsAppCenterTests::test_message_history_is_audited PASSED [ 77%]
+tests/test_stage40_whatsapp_center.py::WhatsAppCenterTests::test_phone_egypt_local_normalized PASSED [ 83%]
+tests/test_stage40_whatsapp_center.py::WhatsAppCenterTests::test_phone_invalid_rejected PASSED [ 88%]
+tests/test_stage40_whatsapp_center.py::WhatsAppCenterTests::test_templates_are_arabic_and_named PASSED [ 94%]
+tests/test_stage40_whatsapp_center.py::WhatsAppCenterTests::test_ui_has_whatsapp_center_and_consent_gate PASSED [100%]
+
+============================== 18 passed in 4.94s ==============================
+BATCH 25 EXIT=0 ELAPSED=6.6s
+
+========== SHARD 2/4 BATCH 26 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 19 items
+
+tests/test_stage44_safe_field_editing.py::Stage44SafeFieldEditingTests::test_amounts_and_account_codes_still_protected PASSED [  5%]
+tests/test_stage44_safe_field_editing.py::Stage44SafeFieldEditingTests::test_boat_notes_and_capacity_edit_audited PASSED [ 10%]
+tests/test_stage44_safe_field_editing.py::Stage44SafeFieldEditingTests::test_reservation_operational_fields_editable_without_amount PASSED [ 15%]
+tests/test_stage44_safe_field_editing.py::Stage44SafeFieldEditingTests::test_ui_has_safe_edit_actions PASSED [ 21%]
+tests/test_stage48_financial_correction_ui.py::Stage48FinancialCorrectionUITests::test_delete_confirmation_explains_linked_posting_removal_without_reversal PASSED [ 26%]
+tests/test_stage48_financial_correction_ui.py::Stage48FinancialCorrectionUITests::test_financial_correction_history_not_exposed_as_workspace_action PASSED [ 31%]
+tests/test_stage48_financial_correction_ui.py::Stage48FinancialCorrectionUITests::test_financial_workspaces_use_linked_deletion_not_correction_center PASSED [ 36%]
+tests/test_stage52_calculator.py::test_stage52_calculator_is_available_from_main_navigation PASSED [ 42%]
+tests/test_stage52_calculator.py::test_stage52_calculator_uses_safe_expression_parser PASSED [ 47%]
+tests/test_stage52_calculator.py::test_stage52_calculator_does_not_write_accounting_records PASSED [ 52%]
+tests/test_stage56_kayak_captain_rates.py::Stage56KayakCaptainRateTests::test_bulk_day_shift_updates_operational_rate_dates_without_journals PASSED [ 57%]
+tests/test_stage56_kayak_captain_rates.py::Stage56KayakCaptainRateTests::test_duplicate_accrual_is_blocked PASSED [ 63%]
+tests/test_stage56_kayak_captain_rates.py::Stage56KayakCaptainRateTests::test_kayaking_ride_always_90_per_captain PASSED [ 68%]
+tests/test_stage56_kayak_captain_rates.py::Stage56KayakCaptainRateTests::test_kayaking_ride_rejects_more_than_five_captains PASSED [ 73%]
+tests/test_stage56_kayak_captain_rates.py::Stage56KayakCaptainRateTests::test_payment_clears_accrual_without_double_expensing PASSED [ 78%]
+tests/test_stage56_kayak_captain_rates.py::Stage56KayakCaptainRateTests::test_yacht_drive_rate_brackets
+tests/test_stage56_kayak_captain_rates.py::Stage56KayakCaptainRateTests::test_yacht_drive_rate_brackets PASSED [ 84%]
+tests/test_stage56_kayak_captain_rates.py::Stage56KayakCaptainRateTests::test_yacht_drive_rate_is_operational_only_until_cash_payment PASSED [ 89%]
+tests/test_stage59_booking_finance_ui.py::Stage59BookingFinanceUITests::test_booking_list_exposes_discount_and_deposit_actions PASSED [ 94%]
+tests/test_stage59_booking_finance_ui.py::Stage59BookingFinanceUITests::test_reception_offers_optional_existing_booking_link PASSED [100%]
+
+==================== 19 passed, 5 subtests passed in 3.92s =====================
+BATCH 26 EXIT=0 ELAPSED=5.6s
+
+========== SHARD 2/4 BATCH 27 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 11 items
+
+tests/test_stage63_navigation_monthly_summary.py::Stage63MonthlySummaryTests::test_home_navigation_and_month_selectors_are_in_all_workspace_header_and_summary PASSED [  9%]
+tests/test_stage63_navigation_monthly_summary.py::Stage63MonthlySummaryTests::test_later_collection_does_not_rewrite_historical_month_end_summary PASSED [ 18%]
+tests/test_stage63_navigation_monthly_summary.py::Stage63MonthlySummaryTests::test_selected_june_period_shows_june_waffarha_receivable_not_current_month PASSED [ 27%]
+tests/test_stage67_period_filter_ui.py::Stage67PeriodFilterUITests::test_all_date_based_list_tables_have_period_filter_controls PASSED [ 36%]
+tests/test_stage74_admin_and_buttons.py::Stage74AdminAndButtonsTests::test_customer_edit_is_registered_in_write_route_map PASSED [ 45%]
+tests/test_stage74_admin_and_buttons.py::Stage74AdminAndButtonsTests::test_table_actions_have_separate_full_width_row PASSED [ 54%]
+tests/test_stage77_daily_operations_ui.py::Stage77DailyOperationsUITests::test_daily_operation_controls_use_activity_permissions PASSED [ 63%]
+tests/test_stage77_daily_operations_ui.py::Stage77DailyOperationsUITests::test_home_exposes_kayak_and_rowing_daily_open_close PASSED [ 72%]
+tests/test_stage83_button_interactions.py::test_native_buttons_have_hover_press_focus_and_disabled_states PASSED [ 81%]
+tests/test_stage83_button_interactions.py::test_ttk_buttons_have_global_state_maps PASSED [ 90%]
+tests/test_stage83_button_interactions.py::test_all_classic_app_buttons_use_the_polished_button_class PASSED [100%]
+
+============================== 11 passed in 1.37s ==============================
+BATCH 27 EXIT=0 ELAPSED=3.0s
+
+========== SHARD 2/4 BATCH 28 (3 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 11 items
+
+tests/test_stage93_configurable_options.py::ConfigurableOptionsTests::test_add_edit_deactivate_without_delete PASSED [  9%]
+tests/test_stage93_configurable_options.py::ConfigurableOptionsTests::test_blank_values_rejected PASSED [ 18%]
+tests/test_stage98_revenue_item_manager.py::Stage98RevenueItemManagerTests::test_catalog_crud_and_audit_helpers_exist PASSED [ 27%]
+tests/test_stage98_revenue_item_manager.py::Stage98RevenueItemManagerTests::test_manager_is_available_and_revenue_form_uses_catalog PASSED [ 36%]
+tests/test_stage98_revenue_item_manager.py::Stage98RevenueItemManagerTests::test_schema_has_independent_revenue_catalog PASSED [ 45%]
+tests/test_windows_release_verifier.py::test_release_verifier_accepts_amd64_pe PASSED [ 54%]
+tests/test_windows_release_verifier.py::test_release_verifier_rejects_x86_application_pe PASSED [ 63%]
+tests/test_windows_release_verifier.py::test_release_verifier_accepts_x86_inno_setup_bootstrapper PASSED [ 72%]
+tests/test_windows_release_verifier.py::test_release_verifier_rejects_non_pe_file PASSED [ 81%]
+tests/test_windows_release_verifier.py::test_seed_verifier_checks_integrity_and_expected_counts PASSED [ 90%]
+tests/test_windows_release_verifier.py::test_seed_verifier_detects_wrong_seed_count PASSED [100%]
+
+============================== 11 passed in 0.73s ==============================
+BATCH 28 EXIT=0 ELAPSED=2.5s
+
+========== SHARD 3/4 BATCH 29 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 18 items
+
+tests/test_boat_activation_migration.py::BoatActivationMigrationTests::test_fresh_database_has_active_flag PASSED [  5%]
+tests/test_boat_activation_migration.py::BoatActivationMigrationTests::test_initialize_migrates_existing_boat_table PASSED [ 11%]
+tests/test_expense_taxonomy_ui.py::ExpenseTaxonomyUIWiringTests::test_expense_workspace_exposes_taxonomy_manager PASSED [ 16%]
+tests/test_expense_taxonomy_ui.py::ExpenseTaxonomyUIWiringTests::test_taxonomy_manager_supports_generated_main_and_sub_ids PASSED [ 22%]
+tests/test_global_editing_and_typography.py::GlobalEditingAndTypographyTests::test_clipboard_shortcuts_cover_cut_and_paste_in_text_forms PASSED [ 27%]
+tests/test_global_editing_and_typography.py::GlobalEditingAndTypographyTests::test_data_entry_fields_are_explicitly_editable_and_focusable PASSED [ 33%]
+tests/test_global_editing_and_typography.py::GlobalEditingAndTypographyTests::test_default_ttk_labels_are_bold PASSED [ 38%]
+tests/test_global_editing_and_typography.py::GlobalEditingAndTypographyTests::test_right_click_edit_menu_has_standard_actions PASSED [ 44%]
+tests/test_monthly_activity_registry_ui.py::MonthlyActivityRegistryUITests::test_expense_register_shows_main_and_subcategory_columns PASSED [ 50%]
+tests/test_monthly_activity_registry_ui.py::MonthlyActivityRegistryUITests::test_kayak_accrued_wages_are_not_double_counted_in_report_totals PASSED [ 55%]
+tests/test_monthly_activity_registry_ui.py::MonthlyActivityRegistryUITests::test_monthly_registry_distinguishes_latest_revenue_from_latest_activity PASSED [ 61%]
+tests/test_monthly_activity_registry_ui.py::MonthlyActivityRegistryUITests::test_registry_separates_accrued_wages_from_actual_payments PASSED [ 66%]
+tests/test_monthly_activity_registry_ui.py::MonthlyActivityRegistryUITests::test_registry_shows_operation_and_recording_dates_and_exports PASSED [ 72%]
+tests/test_monthly_activity_registry_ui.py::MonthlyActivityRegistryUITests::test_reports_page_exposes_two_separate_monthly_registers PASSED [ 77%]
+tests/test_role_matrix.py::RoleMatrixTests::test_admin_has_all_registered_permissions_even_if_matrix_row_is_missing PASSED [ 83%]
+tests/test_role_matrix.py::RoleMatrixTests::test_every_role_module_action_matches_declared_policy
+tests/test_role_matrix.py::RoleMatrixTests::test_every_role_module_action_matches_declared_policy PASSED [ 88%]
+tests/test_role_matrix.py::RoleMatrixTests::test_inactive_user_loses_permissions PASSED [ 94%]
+tests/test_role_matrix.py::RoleMatrixTests::test_unknown_module_and_action_fail_closed PASSED [100%]
+
+=================== 18 passed, 510 subtests passed in 3.15s ====================
+BATCH 29 EXIT=0 ELAPSED=5.1s
+
+========== SHARD 3/4 BATCH 30 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 31 items
+
+tests/test_stage102_edit_validation.py::Stage102EditValidationTests::test_admin_edit_does_not_require_user_entered_reason PASSED [  3%]
+tests/test_stage102_edit_validation.py::Stage102EditValidationTests::test_capacity_must_be_integer PASSED [  6%]
+tests/test_stage102_edit_validation.py::Stage102EditValidationTests::test_capacity_must_be_positive PASSED [  9%]
+tests/test_stage102_edit_validation.py::Stage102EditValidationTests::test_negative_external_rental_cost_is_rejected PASSED [ 12%]
+tests/test_stage102_edit_validation.py::Stage102EditValidationTests::test_valid_numeric_values_are_normalized PASSED [ 16%]
+tests/test_stage106_customer_segment_management.py::Stage106CustomerSegmentManagementTests::test_change_is_audited PASSED [ 19%]
+tests/test_stage106_customer_segment_management.py::Stage106CustomerSegmentManagementTests::test_clear_manual_segments_preserves_automatically_assigned_segment PASSED [ 22%]
+tests/test_stage106_customer_segment_management.py::Stage106CustomerSegmentManagementTests::test_invalid_segment_is_rejected_without_changes PASSED [ 25%]
+tests/test_stage106_customer_segment_management.py::Stage106CustomerSegmentManagementTests::test_manual_segment_can_be_set_to_kayak_and_rowing PASSED [ 29%]
+tests/test_stage106_customer_segment_management.py::Stage106CustomerSegmentManagementTests::test_manual_segment_change_does_not_remove_visit_derived_segment PASSED [ 32%]
+tests/test_stage106_customer_segment_management.py::Stage106CustomerSegmentManagementTests::test_missing_customer_is_rejected PASSED [ 35%]
+tests/test_stage106_customer_segment_management.py::Stage106CustomerSegmentManagementTests::test_profile_and_manual_segments_update_together PASSED [ 38%]
+tests/test_stage106_customer_segment_management.py::Stage106CustomerSegmentUIWiringTests::test_customer_edit_form_exposes_manual_segments_and_preserves_system_tags PASSED [ 41%]
+tests/test_stage110_party_subledger.py::PartySubledgerStage110Tests::test_create_supplier_subledger_with_opening_and_period_movements PASSED [ 45%]
+tests/test_stage110_party_subledger.py::PartySubledgerStage110Tests::test_customer_must_use_asset_account PASSED [ 48%]
+tests/test_stage110_party_subledger.py::PartySubledgerStage110Tests::test_duplicate_account_code_rejected PASSED [ 51%]
+tests/test_stage110_party_subledger.py::PartySubledgerStage110Tests::test_menu_exposes_party_balance_report PASSED [ 54%]
+tests/test_stage110_party_subledger.py::PartySubledgerStage110Tests::test_mixed_party_closing_totals_are_split_by_actual_side PASSED [ 58%]
+tests/test_stage110_party_subledger.py::PartySubledgerStage110Tests::test_report_rejects_invalid_period PASSED [ 61%]
+tests/test_stage110_party_subledger.py::PartySubledgerStage110Tests::test_unbounded_report_does_not_double_count_opening PASSED [ 64%]
+tests/test_stage124_operational_workflow.py::Stage124OperationalWorkflowTests::test_expense_form_requires_main_then_dependent_subcategory PASSED [ 67%]
+tests/test_stage124_operational_workflow.py::Stage124OperationalWorkflowTests::test_kayak_owner_share_uses_monthly_actual_boat_days_and_adjustable_rate PASSED [ 70%]
+tests/test_stage124_operational_workflow.py::Stage124OperationalWorkflowTests::test_last_operation_date_is_persisted_in_app_settings PASSED [ 74%]
+tests/test_stage124_operational_workflow.py::Stage124OperationalWorkflowTests::test_non_expense_classifications_are_routed_not_posted_as_expenses PASSED [ 77%]
+tests/test_stage124_operational_workflow.py::Stage124OperationalWorkflowTests::test_revenue_expense_and_captain_payment_share_last_saved_date PASSED [ 80%]
+tests/test_stage129_revenue_workspace.py::test_revenue_workspace_is_routed_as_its_own_page PASSED [ 83%]
+tests/test_stage129_revenue_workspace.py::test_approved_revenue_sources_are_present PASSED [ 87%]
+tests/test_stage129_revenue_workspace.py::test_kayak_screen_has_customer_booking_water_date_and_direct_amount PASSED [ 90%]
+tests/test_stage129_revenue_workspace.py::test_platform_collection_choices_and_waffarha_commission_preview PASSED [ 93%]
+tests/test_stage129_revenue_workspace.py::test_rowing_session_uses_existing_attendance_subscription_and_captain_rate_engine PASSED [ 96%]
+tests/test_stage129_revenue_workspace.py::test_revenue_backend_persists_calculation_details_when_supported PASSED [100%]
+
+============================== 31 passed in 5.93s ==============================
+BATCH 30 EXIT=0 ELAPSED=7.6s
+
+========== SHARD 3/4 BATCH 31 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 17 items
+
+tests/test_stage140_six_captain_payment_ui.py::Stage140SixCaptainPaymentUITests::test_captain_payment_form_has_six_rows_and_one_save_action PASSED [  5%]
+tests/test_stage140_six_captain_payment_ui.py::Stage140SixCaptainPaymentUITests::test_revenue_save_action_is_pinned_to_workspace_bottom PASSED [ 11%]
+tests/test_stage145_kayak_recent_bottom.py::Stage145KayakRecentBottomTests::test_customer_picker_is_activity_neutral_and_editable PASSED [ 17%]
+tests/test_stage145_kayak_recent_bottom.py::Stage145KayakRecentBottomTests::test_recent_list_tracks_selected_activity_and_date PASSED [ 23%]
+tests/test_stage145_kayak_recent_bottom.py::Stage145KayakRecentBottomTests::test_recent_panel_is_reserved_before_expanding_workspace PASSED [ 29%]
+tests/test_stage145_kayak_recent_bottom.py::Stage145KayakRecentBottomTests::test_recent_table_has_visible_rows_and_expands PASSED [ 35%]
+tests/test_stage145_kayak_recent_bottom.py::Stage145KayakRecentBottomTests::test_version_is_consistent PASSED [ 41%]
+tests/test_stage150_subscription_validity.py::Stage150SubscriptionValidityTests::test_attendance_selector_excludes_expired_and_consumed_subscriptions PASSED [ 47%]
+tests/test_stage150_subscription_validity.py::Stage150SubscriptionValidityTests::test_attendance_validates_sale_date_expiry_and_rechecks_inside_transaction PASSED [ 52%]
+tests/test_stage150_subscription_validity.py::Stage150SubscriptionValidityTests::test_subscription_register_exposes_session_balance_and_expiry PASSED [ 58%]
+tests/test_stage154_historical_excel_preflight.py::HistoricalExcelPreflightTests::test_classifies_and_validates_historical_revenue_sheet PASSED [ 64%]
+tests/test_stage154_historical_excel_preflight.py::HistoricalExcelPreflightTests::test_invalid_dates_and_amounts_are_flagged PASSED [ 70%]
+tests/test_stage154_historical_excel_preflight.py::HistoricalExcelPreflightTests::test_unknown_sheet_requires_manual_type_mapping PASSED [ 76%]
+tests/test_stage159_kayak_layout_fit.py::Stage159KayakLayoutFitTests::test_daily_rail_is_fixed_and_cannot_expand_from_tree_columns PASSED [ 82%]
+tests/test_stage159_kayak_layout_fit.py::Stage159KayakLayoutFitTests::test_recent_panel_is_compact_and_visible PASSED [ 88%]
+tests/test_stage159_kayak_layout_fit.py::Stage159KayakLayoutFitTests::test_release_version PASSED [ 94%]
+tests/test_stage159_kayak_layout_fit.py::Stage159KayakLayoutFitTests::test_source_picker_has_reference_width PASSED [100%]
+
+============================== 17 passed in 0.31s ==============================
+BATCH 31 EXIT=0 ELAPSED=2.0s
+
+========== SHARD 3/4 BATCH 32 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 18 items
+
+tests/test_stage163_boat_rental_expense_ui.py::Stage163BoatRentalExpenseUITests::test_expense_register_exposes_separate_boat_rental_action PASSED [  5%]
+tests/test_stage163_boat_rental_expense_ui.py::Stage163BoatRentalExpenseUITests::test_form_has_lessor_boat_time_and_safety_equipment_fields PASSED [ 11%]
+tests/test_stage166_revenue_form_completeness.py::Stage166RevenueFormCompletenessTests::test_customer_phone_can_be_filled_from_existing_customer PASSED [ 16%]
+tests/test_stage166_revenue_form_completeness.py::Stage166RevenueFormCompletenessTests::test_customer_type_covers_individual_group_and_platform_channels PASSED [ 22%]
+tests/test_stage166_revenue_form_completeness.py::Stage166RevenueFormCompletenessTests::test_movement_reference_is_visible_and_activity_specific PASSED [ 27%]
+tests/test_stage170_release_handoff.py::Stage170ReleaseHandoffTests::test_acceptance_requires_separate_test_database_and_data_preservation PASSED [ 33%]
+tests/test_stage170_release_handoff.py::Stage170ReleaseHandoffTests::test_windows_build_guide_matches_real_artifact_name PASSED [ 38%]
+tests/test_stage170_release_handoff.py::Stage170ReleaseHandoffTests::test_windows_runner_checks_os_and_logs_build PASSED [ 44%]
+tests/test_stage175_traditional_captain_rates.py::Stage175TraditionalCaptainRateTests::test_existing_database_migration_preserves_old_assignments_as_kayak PASSED [ 50%]
+tests/test_stage175_traditional_captain_rates.py::Stage175TraditionalCaptainRateTests::test_five_manual_kayak_rates_plus_one_launch_captain PASSED [ 55%]
+tests/test_stage175_traditional_captain_rates.py::Stage175TraditionalCaptainRateTests::test_manual_rate_rejects_duplicate_launch_captain PASSED [ 61%]
+tests/test_stage175_traditional_captain_rates.py::Stage175TraditionalCaptainRateTests::test_manual_rate_rejects_seventh_regular_captain PASSED [ 66%]
+tests/test_stage175_traditional_captain_rates.py::Stage175TraditionalCaptainRateTests::test_manual_rate_requires_each_selected_captain_amount PASSED [ 72%]
+tests/test_stage175_traditional_captain_rates.py::Stage175TraditionalCaptainRateTests::test_manually_typed_full_captain_name_is_created_as_operational_rate PASSED [ 77%]
+tests/test_stage175_traditional_captain_rates.py::Stage175TraditionalCaptainRateTests::test_ui_uses_five_manual_rows_and_separate_launch_row PASSED [ 83%]
+tests/test_stage180_customer_account_autocreate.py::Stage180CustomerAccountPolicyTests::test_explicit_manual_customer_account_remains_supported_when_credit_is_approved PASSED [ 88%]
+tests/test_stage180_customer_account_autocreate.py::Stage180CustomerAccountPolicyTests::test_new_kayak_customer_does_not_create_receivable_account PASSED [ 94%]
+tests/test_stage180_customer_account_autocreate.py::Stage180CustomerAccountPolicyTests::test_renaming_customer_does_not_create_a_ledger PASSED [100%]
+
+============================== 18 passed in 3.37s ==============================
+BATCH 32 EXIT=0 ELAPSED=4.8s
+
+========== SHARD 3/4 BATCH 33 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 14 items
+
+tests/test_stage184_party_settlement_account_validation.py::Stage184PartySettlementAccountValidationTests::test_payment_cannot_credit_expense_account PASSED [  7%]
+tests/test_stage184_party_settlement_account_validation.py::Stage184PartySettlementAccountValidationTests::test_payment_posts_against_bank_asset PASSED [ 14%]
+tests/test_stage184_party_settlement_account_validation.py::Stage184PartySettlementAccountValidationTests::test_receipt_requires_asset_account PASSED [ 21%]
+tests/test_stage194_login_credit.py::LoginCreditTests::test_credit_is_inside_login_method PASSED [ 28%]
+tests/test_stage194_login_credit.py::LoginCreditTests::test_login_screen_contains_design_credit PASSED [ 35%]
+tests/test_stage221_visual_form_drag.py::test_design_mode_has_mouse_drag_and_resize_handlers PASSED [ 42%]
+tests/test_stage221_visual_form_drag.py::test_drag_converts_grid_and_pack_to_free_position_and_saves_geometry PASSED [ 50%]
+tests/test_stage225_admin_only_form_designer.py::test_visual_designer_requires_authenticated_admin PASSED [ 57%]
+tests/test_stage225_admin_only_form_designer.py::test_design_mutations_have_admin_guards PASSED [ 64%]
+tests/test_stage225_admin_only_form_designer.py::test_selected_element_can_be_hidden_and_persisted PASSED [ 71%]
+tests/test_stage229_full_revenue_form_scroll_axes.py::test_both_scrollbars_are_always_created_for_revenue_form PASSED [ 78%]
+tests/test_stage229_full_revenue_form_scroll_axes.py::test_form_has_minimum_width_and_dynamic_full_content_scrollregion PASSED [ 85%]
+tests/test_stage229_full_revenue_form_scroll_axes.py::test_horizontal_and_vertical_mousewheel_scrolling_supported PASSED [ 92%]
+tests/test_stage229_full_revenue_form_scroll_axes.py::test_revenue_controls_and_accounting_fields_remain_present PASSED [100%]
+
+============================== 14 passed in 1.19s ==============================
+BATCH 33 EXIT=0 ELAPSED=2.7s
+
+========== SHARD 3/4 BATCH 34 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 13 items
+
+tests/test_stage235_kayak_rowing_daily_reports.py::Stage235KayakRowingDailyReports::test_all_daily_activity_reports_dispatch_to_daily_renderer PASSED [  7%]
+tests/test_stage235_kayak_rowing_daily_reports.py::Stage235KayakRowingDailyReports::test_kayak_daily_report_uses_water_operation_date PASSED [ 15%]
+tests/test_stage235_kayak_rowing_daily_reports.py::Stage235KayakRowingDailyReports::test_rowing_daily_report_combines_subscription_receipts_and_attended_sessions_by_day PASSED [ 23%]
+tests/test_stage242_party_dashboard_and_platform_layout.py::test_platform_controls_are_outside_payment_table PASSED [ 30%]
+tests/test_stage242_party_dashboard_and_platform_layout.py::test_dashboard_has_party_supplier_actions PASSED [ 38%]
+tests/test_stage242_party_dashboard_and_platform_layout.py::test_party_form_creates_named_independent_account PASSED [ 46%]
+tests/test_stage245_captain_rate_date_independence.py::Stage245CaptainRateDateTests::test_bulk_shift_changes_only_rate_and_wage_journal_dates PASSED [ 53%]
+tests/test_stage250_revenue_save_print.py::Stage250RevenueSavePrintTests::test_platform_service_id_is_captured_for_successful_save_flow PASSED [ 61%]
+tests/test_stage250_revenue_save_print.py::Stage250RevenueSavePrintTests::test_save_and_print_stops_when_save_fails PASSED [ 69%]
+tests/test_stage250_revenue_save_print.py::Stage250RevenueSavePrintTests::test_save_returns_success_or_failure PASSED [ 76%]
+tests/test_stage260_four_required_reports.py::Stage260FourRequiredReports::test_cash_net_reports_deduct_paid_captain_payments_only PASSED [ 84%]
+tests/test_stage260_four_required_reports.py::Stage260FourRequiredReports::test_four_separate_reports_are_selectable_and_dispatched PASSED [ 92%]
+tests/test_stage260_four_required_reports.py::Stage260FourRequiredReports::test_full_revenue_reports_include_all_collection_methods_via_total_amount PASSED [100%]
+
+============================== 13 passed in 1.35s ==============================
+BATCH 34 EXIT=0 ELAPSED=2.9s
+
+========== SHARD 3/4 BATCH 35 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 29 items
+
+tests/test_stage264_direct_activity_registration.py::test_home_has_two_direct_registration_buttons PASSED [  3%]
+tests/test_stage264_direct_activity_registration.py::test_direct_registration_filters_customers_by_activity_segment PASSED [  6%]
+tests/test_stage264_direct_activity_registration.py::test_direct_registration_does_not_open_a_preselection_window PASSED [ 10%]
+tests/test_stage276_direct_form_shortcuts.py::Stage276DirectFormShortcutTests::test_direct_kayak_and_rowing_forms_have_expense_register_and_new_expense_actions PASSED [ 13%]
+tests/test_stage276_direct_form_shortcuts.py::Stage276DirectFormShortcutTests::test_each_activity_has_its_correct_captain_wage_shortcut PASSED [ 17%]
+tests/test_stage276_direct_form_shortcuts.py::Stage276DirectFormShortcutTests::test_stage_version_is_consistent PASSED [ 20%]
+tests/test_stage283_monthly_kayak_owner_settlement.py::Stage283MonthlyKayakOwnerSettlementTests::test_approved_settlement_and_payment_post_balanced_journals_once PASSED [ 24%]
+tests/test_stage283_monthly_kayak_owner_settlement.py::Stage283MonthlyKayakOwnerSettlementTests::test_month_summary_auto_counts_distinct_kayak_revenue_days PASSED [ 27%]
+tests/test_stage283_monthly_kayak_owner_settlement.py::Stage283MonthlyKayakOwnerSettlementTests::test_monthly_rate_is_adjustable_and_historical_snapshot_is_preserved PASSED [ 31%]
+tests/test_stage283_monthly_kayak_owner_settlement.py::Stage283MonthlyKayakOwnerSettlementTests::test_november_settlement_uses_only_november_revenue_wages_and_actual_boat_days PASSED [ 34%]
+tests/test_stage283_monthly_kayak_owner_settlement.py::Stage332OwnerBankAndEditTests::test_approved_settlement_and_payment_post_balanced_journals_once PASSED [ 37%]
+tests/test_stage283_monthly_kayak_owner_settlement.py::Stage332OwnerBankAndEditTests::test_bank_details_are_saved_on_owner_and_snapshotted_in_settlement PASSED [ 41%]
+tests/test_stage283_monthly_kayak_owner_settlement.py::Stage332OwnerBankAndEditTests::test_month_summary_auto_counts_distinct_kayak_revenue_days PASSED [ 44%]
+tests/test_stage283_monthly_kayak_owner_settlement.py::Stage332OwnerBankAndEditTests::test_monthly_rate_is_adjustable_and_historical_snapshot_is_preserved PASSED [ 48%]
+tests/test_stage283_monthly_kayak_owner_settlement.py::Stage332OwnerBankAndEditTests::test_november_settlement_uses_only_november_revenue_wages_and_actual_boat_days PASSED [ 51%]
+tests/test_stage283_monthly_kayak_owner_settlement.py::Stage332OwnerBankAndEditTests::test_reversed_unpaid_settlement_can_be_recalculated_and_reposted_without_duplicate_current_journal PASSED [ 55%]
+tests/test_stage283_monthly_kayak_owner_settlement.py::Stage332OwnerBankAndEditTests::test_settlement_counts_boats_only_on_days_with_kayak_revenue PASSED [ 58%]
+tests/test_stage285_easy_inventory_entry.py::EasyInventoryEntryTests::test_backdated_receipt_revalues_later_issue_and_its_journal PASSED [ 62%]
+tests/test_stage285_easy_inventory_entry.py::EasyInventoryEntryTests::test_backdated_revaluation_refuses_closed_affected_period PASSED [ 65%]
+tests/test_stage285_easy_inventory_entry.py::EasyInventoryEntryTests::test_create_item_without_fake_stock_balance PASSED [ 68%]
+tests/test_stage285_easy_inventory_entry.py::EasyInventoryEntryTests::test_issue_blocked_when_opening_cost_unknown PASSED [ 72%]
+tests/test_stage285_easy_inventory_entry.py::EasyInventoryEntryTests::test_item_duplicate_is_rejected PASSED [ 75%]
+tests/test_stage285_easy_inventory_entry.py::EasyInventoryEntryTests::test_item_with_unposted_legacy_opening_must_be_valued_before_movement PASSED [ 79%]
+tests/test_stage285_easy_inventory_entry.py::EasyInventoryEntryTests::test_opening_balance_posts_once_and_balances PASSED [ 82%]
+tests/test_stage285_easy_inventory_entry.py::EasyInventoryEntryTests::test_prevent_overspend_and_backdated_movement PASSED [ 86%]
+tests/test_stage285_easy_inventory_entry.py::EasyInventoryEntryTests::test_receipt_and_issue_post_balanced_journals_and_weighted_average PASSED [ 89%]
+tests/test_stage288_independent_financial_statements.py::Stage288IndependentFinancialStatementsTests::test_income_statement_is_posted_only_and_account_separated PASSED [ 93%]
+tests/test_stage288_independent_financial_statements.py::Stage288IndependentFinancialStatementsTests::test_position_report_is_cumulative_as_of_date PASSED [ 96%]
+tests/test_stage288_independent_financial_statements.py::Stage288IndependentFinancialStatementsTests::test_ui_routes_each_financial_statement_to_dedicated_window PASSED [100%]
+
+============================== 29 passed in 7.42s ==============================
+BATCH 35 EXIT=0 ELAPSED=9.2s
+
+========== SHARD 3/4 BATCH 36 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 23 items
+
+tests/test_stage293_full_subform_review.py::test_all_main_menu_tiles_have_a_live_direct_or_workspace_route PASSED [  4%]
+tests/test_stage293_full_subform_review.py::test_every_list_workspace_kind_has_a_refresh_details_or_specific_action_bar PASSED [  8%]
+tests/test_stage293_full_subform_review.py::test_all_child_windows_use_the_resizable_shared_shell_and_escape_close PASSED [ 13%]
+tests/test_stage293_full_subform_review.py::test_custom_child_forms_have_at_least_one_real_action_button PASSED [ 17%]
+tests/test_stage293_full_subform_review.py::test_standard_form_has_fixed_save_cancel_footer_and_scroll_on_focused_fields PASSED [ 21%]
+tests/test_stage293_full_subform_review.py::test_general_ledger_and_account_statement_are_opened_by_the_main_menu PASSED [ 26%]
+tests/test_stage293_full_subform_review.py::test_high_use_forms_expose_save_and_cancel_or_close_controls PASSED [ 30%]
+tests/test_stage293_full_subform_review.py::test_party_forms_and_assets_share_standard_form_dialog PASSED [ 34%]
+tests/test_stage293_full_subform_review.py::test_every_custom_window_has_an_explicit_exit_or_cancel_action PASSED [ 39%]
+tests/test_stage297_refund_workflow.py::Stage297RefundWorkflowTests::test_refund_journal_uses_contra_revenue_and_selected_cash_account PASSED [ 43%]
+tests/test_stage297_refund_workflow.py::Stage297RefundWorkflowTests::test_source_picker_lists_only_collected_unreturned_balance PASSED [ 47%]
+tests/test_stage297_refund_workflow.py::Stage297RefundWorkflowTests::test_subscription_refund_source_is_available_and_fully_refundable PASSED [ 52%]
+tests/test_stage297_refund_workflow.py::Stage297RefundWorkflowTests::test_ui_uses_actual_source_labels_and_amount_remaining PASSED [ 56%]
+tests/test_stage297_refund_workflow.py::test_refund_stores_actual_revenue_date_separately_from_refund_date PASSED [ 60%]
+tests/test_stage300_refund_transfer_navigation.py::test_refund_has_dedicated_home_entry_and_is_available_to_finance_or_expenses PASSED [ 65%]
+tests/test_stage300_refund_transfer_navigation.py::test_refund_action_is_available_from_revenue_workspace PASSED [ 69%]
+tests/test_stage300_refund_transfer_navigation.py::test_transfers_are_explicitly_named_in_home_accounting_menu PASSED [ 73%]
+tests/test_stage304_staff_payroll_attendance.py::test_staff_edit_attendance_payroll_and_partial_payment PASSED [ 78%]
+tests/test_stage304_staff_payroll_attendance.py::test_payroll_rejects_overpayment_and_duplicate_period PASSED [ 82%]
+tests/test_stage304_staff_payroll_attendance.py::test_monthly_salary_is_prorated_for_mid_month_start PASSED [ 86%]
+tests/test_stage307_staff_statement.py::test_staff_statement_totals_and_payments PASSED [ 91%]
+tests/test_stage307_staff_statement.py::test_staff_statement_date_filter PASSED [ 95%]
+tests/test_stage307_staff_statement.py::test_attendance_rejects_invalid_time_format PASSED [100%]
+
+============================== 23 passed in 4.76s ==============================
+BATCH 36 EXIT=0 ELAPSED=7.4s
+
+========== SHARD 3/4 BATCH 37 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 11 items
+
+tests/test_stage310_staff_settlement_accounting.py::test_final_settlement_deductions_reduce_expense_and_payable PASSED [  9%]
+tests/test_stage310_staff_settlement_accounting.py::test_settlement_ui_offers_account_selection PASSED [ 18%]
+tests/test_stage315_payroll_exit_proration.py::test_monthly_payroll_prorates_until_day_before_approved_exit PASSED [ 27%]
+tests/test_stage315_payroll_exit_proration.py::test_daily_payroll_ignores_attendance_on_and_after_exit_date PASSED [ 36%]
+tests/test_stage315_payroll_exit_proration.py::test_exit_before_payroll_period_still_excludes_staff PASSED [ 45%]
+tests/test_stage321_linked_kayak_deletion_ui.py::test_kayak_rates_detail_has_whole_operation_delete_action PASSED [ 54%]
+tests/test_stage321_linked_kayak_deletion_ui.py::test_revenue_delete_path_handles_linked_kayak_assignments_and_cash_payouts PASSED [ 63%]
+tests/test_stage324_fixed_asset_opening_balance.py::test_historical_asset_posts_to_opening_equity_without_cash_or_depreciation PASSED [ 72%]
+tests/test_stage324_fixed_asset_opening_balance.py::test_historical_asset_opening_cannot_link_same_journal_twice PASSED [ 81%]
+tests/test_stage329_boards_report_default_owner.py::test_boards_report_button_opens_report_filtered_to_boards PASSED [ 90%]
+tests/test_stage329_boards_report_default_owner.py::test_report_center_passes_selected_period_and_boards_filter PASSED [100%]
+
+============================== 11 passed in 1.93s ==============================
+BATCH 37 EXIT=0 ELAPSED=3.6s
+
+========== SHARD 3/4 BATCH 38 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 16 items
+
+tests/test_stage332_compact_settlement_ui.py::test_compact_settlement_form_exposes_all_approved_fields_and_actions PASSED [  6%]
+tests/test_stage332_compact_settlement_ui.py::test_captain_form_auto_loads_monthly_rowing_rate_and_autocomplete PASSED [ 12%]
+tests/test_stage332_compact_settlement_ui.py::test_owner_bank_data_and_settlement_snapshots_are_migrated_and_persisted PASSED [ 18%]
+tests/test_stage332_compact_settlement_ui.py::test_compact_settlement_preview_uses_exact_owner_boat_days_and_has_exit PASSED [ 25%]
+tests/test_stage341_month_close_paid_cash_summary.py::Stage341MonthClosePaidCashSummaryTests::test_month_close_counts_actual_cash_payment_by_payment_date_only PASSED [ 31%]
+tests/test_stage345_unrestricted_historical_dates.py::test_journal_and_financial_reports_accept_pre_1900_dates PASSED [ 37%]
+tests/test_stage345_unrestricted_historical_dates.py::test_calendar_minimum_is_supported_but_invalid_zero_year_is_rejected PASSED [ 43%]
+tests/test_stage345_unrestricted_historical_dates.py::test_arabic_form_date_parser_accepts_any_supported_past_date PASSED [ 50%]
+tests/test_stage349_historical_inventory_dates.py::HistoricalInventoryDateTests::test_existing_opening_balance_still_blocks_pre_opening_movement PASSED [ 56%]
+tests/test_stage349_historical_inventory_dates.py::HistoricalInventoryDateTests::test_new_item_accepts_movement_before_1900_and_report_includes_it PASSED [ 62%]
+tests/test_stage349_historical_inventory_dates.py::HistoricalInventoryDateTests::test_new_zero_stock_item_has_no_fake_opening_date PASSED [ 68%]
+tests/test_stage354_fixed_asset_valuation_history.py::test_initial_asset_market_value_is_saved_to_valuation_history PASSED [ 75%]
+tests/test_stage354_fixed_asset_valuation_history.py::test_market_value_edits_append_history_without_changing_acquisition_journal PASSED [ 81%]
+tests/test_stage354_fixed_asset_valuation_history.py::test_valuation_report_filters_historical_dates PASSED [ 87%]
+tests/test_stage354_fixed_asset_valuation_history.py::test_market_value_change_requires_valid_valuation_date PASSED [ 93%]
+tests/test_stage354_fixed_asset_valuation_history.py::test_metadata_only_save_does_not_create_duplicate_valuation PASSED [100%]
+
+============================== 16 passed in 3.92s ==============================
+BATCH 38 EXIT=0 ELAPSED=5.5s
+
+========== SHARD 3/4 BATCH 39 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 15 items
+
+tests/test_stage358_rowing_monthly_rate_auto_payment.py::Stage358RowingMonthlyRateAutoPaymentTests::test_month_end_cash_payment_must_match_session_rate_and_clears_tracking_balance PASSED [  6%]
+tests/test_stage358_rowing_monthly_rate_auto_payment.py::Stage358RowingMonthlyRateAutoPaymentTests::test_monthly_rate_is_visible_for_cash_payout_but_not_a_payable PASSED [ 13%]
+tests/test_stage358_rowing_monthly_rate_auto_payment.py::Stage358RowingMonthlyRateAutoPaymentTests::test_payment_form_auto_fills_monthly_rate_from_selected_captain PASSED [ 20%]
+tests/test_stage361_transport_sidebar_and_rtl_heading.py::test_transport_allowance_has_direct_main_finance_sidebar_entry PASSED [ 26%]
+tests/test_stage361_transport_sidebar_and_rtl_heading.py::test_finance_sidebar_heading_is_wrapped_and_fits_fixed_panel PASSED [ 33%]
+tests/test_stage361_transport_sidebar_and_rtl_heading.py::test_release_identity_is_stage361 PASSED [ 40%]
+tests/test_stage367_approved_forms_hub.py::test_approved_forms_hub_is_registered_and_reachable PASSED [ 46%]
+tests/test_stage367_approved_forms_hub.py::test_hub_routes_to_existing_approved_workflows PASSED [ 53%]
+tests/test_stage37_backup_manager.py::Stage37BackupManagerTests::test_list_and_verify_backup PASSED [ 60%]
+tests/test_stage37_backup_manager.py::Stage37BackupManagerTests::test_prune_keeps_requested_count PASSED [ 66%]
+tests/test_stage37_backup_manager.py::Stage37BackupManagerTests::test_restore_is_candidate_only_and_live_unchanged PASSED [ 73%]
+tests/test_stage37_backup_manager.py::Stage37BackupManagerTests::test_ui_has_backup_manager PASSED [ 80%]
+tests/test_stage41_system_monitor.py::Stage41SystemMonitorTests::test_monitor_is_added_to_settings PASSED [ 86%]
+tests/test_stage41_system_monitor.py::Stage41SystemMonitorTests::test_monitor_method_exists PASSED [ 93%]
+tests/test_stage41_system_monitor.py::Stage41SystemMonitorTests::test_read_only_integrity_check PASSED [100%]
+
+============================== 15 passed in 2.60s ==============================
+BATCH 39 EXIT=0 ELAPSED=4.1s
+
+========== SHARD 3/4 BATCH 40 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 21 items
+
+tests/test_stage45_remaining_forms_editing.py::Stage45RemainingFormsEditing::test_attendance_date_edit_is_audited PASSED [  4%]
+tests/test_stage45_remaining_forms_editing.py::Stage45RemainingFormsEditing::test_equipment_edit_is_audited_without_direct_stock_quantity_change PASSED [  9%]
+tests/test_stage45_remaining_forms_editing.py::Stage45RemainingFormsEditing::test_financial_amounts_remain_protected PASSED [ 14%]
+tests/test_stage45_remaining_forms_editing.py::Stage45RemainingFormsEditing::test_ui_actions_exist PASSED [ 19%]
+tests/test_stage49_captain_payment_correction.py::CaptainPaymentCorrectionTests::test_duplicate_and_closed_period_blocked PASSED [ 23%]
+tests/test_stage49_captain_payment_correction.py::CaptainPaymentCorrectionTests::test_invalid_fields_and_unbalanced_source_are_blocked_without_changes PASSED [ 28%]
+tests/test_stage49_captain_payment_correction.py::CaptainPaymentCorrectionTests::test_kayak_payment_and_linked_expense_correct_atomically PASSED [ 33%]
+tests/test_stage49_captain_payment_correction.py::CaptainPaymentCorrectionTests::test_rowing_payment_corrected_as_full_cash_payment_independent_of_session_rate PASSED [ 38%]
+tests/test_stage53_customer_reception.py::Stage53ReceptionTests::test_reception_payment_mismatch_rolls_back_reservation_and_revenue PASSED [ 42%]
+tests/test_stage53_customer_reception.py::Stage53ReceptionTests::test_reception_revenue_creates_customer_linked_reservation_and_balanced_journal PASSED [ 47%]
+tests/test_stage53_customer_reception.py::Stage53ReceptionTests::test_reception_ui_is_initial_screen_and_contains_all_six_activities PASSED [ 52%]
+tests/test_stage57_group_bookings_and_kayak_groups.py::Stage57BookingAndGroupTests::test_group_booking_fields_are_saved PASSED [ 57%]
+tests/test_stage57_group_bookings_and_kayak_groups.py::Stage57BookingAndGroupTests::test_group_booking_requires_group_name PASSED [ 61%]
+tests/test_stage57_group_bookings_and_kayak_groups.py::Stage57BookingAndGroupTests::test_kayaking_ride_rejects_six_captains PASSED [ 66%]
+tests/test_stage57_group_bookings_and_kayak_groups.py::Stage57BookingAndGroupTests::test_kayaking_ride_supports_five_captains_by_group PASSED [ 71%]
+tests/test_stage57_group_bookings_and_kayak_groups.py::Stage57BookingAndGroupTests::test_legacy_reservation_schema_migrates_without_losing_rows PASSED [ 76%]
+tests/test_stage57_group_bookings_and_kayak_groups.py::Stage57BookingAndGroupTests::test_supervisor_requires_contact_phone PASSED [ 80%]
+tests/test_stage60_accounting_close.py::Stage60AccountingCloseTests::test_checked_close_rejects_missing_captain_rates PASSED [ 85%]
+tests/test_stage60_accounting_close.py::Stage60AccountingCloseTests::test_checked_close_succeeds_for_clean_period_and_locks_posting PASSED [ 90%]
+tests/test_stage60_accounting_close.py::Stage60AccountingCloseTests::test_reopening_period_allows_new_posting_and_is_audited PASSED [ 95%]
+tests/test_stage60_accounting_close.py::Stage60AccountingCloseTests::test_stage60_ui_exposes_close_and_reopen_controls PASSED [100%]
+
+============================== 21 passed in 7.30s ==============================
+BATCH 40 EXIT=0 ELAPSED=9.0s
+
+========== SHARD 3/4 BATCH 41 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 18 items
+
+tests/test_stage65_linked_deletion.py::Stage65LinkedDeletionTests::test_closed_period_blocks_delete_without_removing_source PASSED [  5%]
+tests/test_stage65_linked_deletion.py::Stage65LinkedDeletionTests::test_delete_expense_removes_linked_journal PASSED [ 11%]
+tests/test_stage65_linked_deletion.py::Stage65LinkedDeletionTests::test_delete_revenue_removes_journals_and_keeps_audit_and_backup PASSED [ 16%]
+tests/test_stage65_linked_deletion.py::Stage65LinkedDeletionTests::test_reservation_linked_revenue_is_protected PASSED [ 22%]
+tests/test_stage70_clean_seed.py::RegistrationEditionSeedTests::test_master_directories_and_pricing_are_preserved PASSED [ 27%]
+tests/test_stage70_clean_seed.py::RegistrationEditionSeedTests::test_operational_and_financial_tables_are_empty PASSED [ 33%]
+tests/test_stage70_clean_seed.py::RegistrationEditionSeedTests::test_runtime_path_keeps_user_data_outside_installation PASSED [ 38%]
+tests/test_stage70_clean_seed.py::RegistrationEditionSeedTests::test_seed_integrity PASSED [ 44%]
+tests/test_stage75_responsive_identity_ui.py::Stage75ResponsiveIdentityUITests::test_approved_nile_scene_is_center_panel_and_responsive PASSED [ 50%]
+tests/test_stage75_responsive_identity_ui.py::Stage75ResponsiveIdentityUITests::test_footer_contains_user_and_date_time PASSED [ 55%]
+tests/test_stage75_responsive_identity_ui.py::Stage75ResponsiveIdentityUITests::test_home_has_two_real_navigation_rails PASSED [ 61%]
+tests/test_stage75_responsive_identity_ui.py::Stage75ResponsiveIdentityUITests::test_navigation_buttons_route_to_existing_workspace_pages PASSED [ 66%]
+tests/test_stage75_responsive_identity_ui.py::Stage75ResponsiveIdentityUITests::test_window_starts_within_available_display PASSED [ 72%]
+tests/test_stage78_transfers_exports.py::Stage78Tests::test_transfer_fee_is_expense_and_transfer_is_balanced PASSED [ 77%]
+tests/test_stage78_transfers_exports.py::Stage78Tests::test_transfer_fee_migration_is_additive PASSED [ 83%]
+tests/test_stage78_transfers_exports.py::Stage78Tests::test_ui_has_export_and_print_controls PASSED [ 88%]
+tests/test_stage84_flexible_party_accounts.py::FlexiblePartyAccountTests::test_account_menu_has_generic_party_creation_and_statement PASSED [ 94%]
+tests/test_stage84_flexible_party_accounts.py::FlexiblePartyAccountTests::test_transfer_can_settle_credit_normal_party_account_in_reverse PASSED [100%]
+
+============================== 18 passed in 3.07s ==============================
+BATCH 41 EXIT=0 ELAPSED=4.9s
+
+========== SHARD 3/4 BATCH 42 (3 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 10 items
+
+tests/test_stage94_legal_accountant_expense.py::LegalAccountantExpenseTests::test_separate_expense_account_and_category_seeded PASSED [ 10%]
+tests/test_ui_safety_routes.py::UISafetyRouteTests::test_fixed_asset_entrypoint_uses_accounting_service_and_permissions PASSED [ 20%]
+tests/test_ui_safety_routes.py::UISafetyRouteTests::test_fixed_assets_screen_offers_controlled_registration_and_editing PASSED [ 30%]
+tests/test_ui_safety_routes.py::UISafetyRouteTests::test_report_export_uses_current_entries_not_run_local_variables PASSED [ 40%]
+tests/test_ui_safety_routes.py::UISafetyRouteTests::test_report_scope_selection_dispatches_all_reports PASSED [ 50%]
+tests/test_ui_safety_routes.py::UISafetyRouteTests::test_required_workspace_handlers_exist PASSED [ 60%]
+tests/test_ui_safety_routes.py::UISafetyRouteTests::test_sensitive_management_entrypoints_check_permissions
+tests/test_ui_safety_routes.py::UISafetyRouteTests::test_sensitive_management_entrypoints_check_permissions PASSED [ 70%]
+tests/test_workspace_refresh.py::WorkspaceRefreshTests::test_master_record_status_change_requires_edit_permission PASSED [ 80%]
+tests/test_workspace_refresh.py::WorkspaceRefreshTests::test_refresh_uses_current_workspace_not_legacy_notebook PASSED [ 90%]
+tests/test_workspace_refresh.py::WorkspaceRefreshTests::test_workspace_route_is_remembered PASSED [100%]
+
+==================== 10 passed, 8 subtests passed in 0.42s =====================
+BATCH 42 EXIT=0 ELAPSED=2.0s
+
+========== SHARD 4/4 BATCH 43 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 19 items
+
+tests/test_connection_lifecycle.py::ConnectionLifecycleTests::test_connection_closes_after_failed_context PASSED [  5%]
+tests/test_connection_lifecycle.py::ConnectionLifecycleTests::test_connection_closes_after_successful_context PASSED [ 10%]
+tests/test_financial_action_permissions.py::FinancialActionPermissionTests::test_transfers_and_refunds_are_finance_journal_actions PASSED [ 15%]
+tests/test_financial_action_permissions.py::FinancialActionPermissionTests::test_ui_routes_transfer_and_refund_to_journals PASSED [ 21%]
+tests/test_import_center.py::ExcelImportCenterTests::test_access_driver_selection_returns_none_when_missing PASSED [ 26%]
+tests/test_import_center.py::ExcelImportCenterTests::test_access_driver_selection_supports_accdb_and_mdb PASSED [ 31%]
+tests/test_import_center.py::ExcelImportCenterTests::test_excel_can_import_only_selected_sheets PASSED [ 36%]
+tests/test_import_center.py::ExcelImportCenterTests::test_excel_is_previewed_and_copied_to_separate_raw_database PASSED [ 42%]
+tests/test_import_center.py::ExcelImportCenterTests::test_existing_destination_is_never_overwritten PASSED [ 47%]
+tests/test_native_nile_home_ui.py::NativeNileHomeUITests::test_arabic_rendering_support_is_declared PASSED [ 52%]
+tests/test_native_nile_home_ui.py::NativeNileHomeUITests::test_backup_button_calls_backup_manager PASSED [ 57%]
+tests/test_native_nile_home_ui.py::NativeNileHomeUITests::test_central_image_resizes_with_window PASSED [ 63%]
+tests/test_native_nile_home_ui.py::NativeNileHomeUITests::test_left_and_right_rails_are_real_action_buttons PASSED [ 68%]
+tests/test_native_nile_home_ui.py::NativeNileHomeUITests::test_nile_scene_is_center_panel_asset PASSED [ 73%]
+tests/test_native_nile_home_ui.py::NativeNileHomeUITests::test_trips_button_arabic_label_is_shaped_without_emoji_mixing PASSED [ 78%]
+tests/test_security_adapter.py::SecurityAdapterTests::test_audit_log_is_append_only PASSED [ 84%]
+tests/test_security_adapter.py::SecurityAdapterTests::test_legacy_default_password_is_retired PASSED [ 89%]
+tests/test_security_adapter.py::SecurityAdapterTests::test_no_default_account_and_first_admin_setup PASSED [ 94%]
+tests/test_security_adapter.py::SecurityAdapterTests::test_permissions_are_role_specific PASSED [100%]
+
+============================== 19 passed in 1.68s ==============================
+BATCH 43 EXIT=0 ELAPSED=3.4s
+
+========== SHARD 4/4 BATCH 44 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 24 items
+
+tests/test_stage103_configurable_option_lifecycle.py::Stage103ConfigurableOptionLifecycleTests::test_deactivate_and_reactivate_are_audited PASSED [  4%]
+tests/test_stage103_configurable_option_lifecycle.py::Stage103ConfigurableOptionLifecycleTests::test_duplicate_item_is_rejected_without_modifying_existing PASSED [  8%]
+tests/test_stage103_configurable_option_lifecycle.py::Stage103ConfigurableOptionLifecycleTests::test_edit_is_audited_and_preserves_identity PASSED [ 12%]
+tests/test_stage103_configurable_option_lifecycle.py::Stage103ConfigurableOptionLifecycleTests::test_missing_item_cannot_be_reactivated PASSED [ 16%]
+tests/test_stage107_account_statement.py::AccountStatementStage107Tests::test_asset_opening_and_running_debit_nature PASSED [ 20%]
+tests/test_stage107_account_statement.py::AccountStatementStage107Tests::test_invalid_period_and_unknown_account_are_rejected PASSED [ 25%]
+tests/test_stage107_account_statement.py::AccountStatementStage107Tests::test_liability_credit_nature_and_repayment PASSED [ 29%]
+tests/test_stage107_account_statement.py::AccountStatementStage107Tests::test_no_date_filter_does_not_double_count_opening PASSED [ 33%]
+tests/test_stage107_account_statement.py::AccountStatementStage107Tests::test_ui_uses_period_filtered_statement_service PASSED [ 37%]
+tests/test_stage113_report_preview_layout.py::Stage113ReportPreviewLayoutTests::test_full_preview_wraps_long_text_and_has_zoom_controls PASSED [ 41%]
+tests/test_stage113_report_preview_layout.py::Stage113ReportPreviewLayoutTests::test_print_preview_has_repeating_table_header_and_a4_landscape PASSED [ 45%]
+tests/test_stage113_report_preview_layout.py::Stage113ReportPreviewLayoutTests::test_report_actions_are_reordered_above_expanding_report_grid PASSED [ 50%]
+tests/test_stage113_report_preview_layout.py::Stage113ReportPreviewLayoutTests::test_report_actions_have_dedicated_grid_not_shared_filter_bar PASSED [ 54%]
+tests/test_stage113_report_preview_layout.py::Stage113ReportPreviewLayoutTests::test_report_actions_use_compact_five_column_grid_with_visible_captions PASSED [ 58%]
+tests/test_stage125_financial_activity_reports.py::Stage125ActivityFinancialReportTests::test_daily_activity_reports_are_available_in_financial_report_selector PASSED [ 62%]
+tests/test_stage125_financial_activity_reports.py::Stage125ActivityFinancialReportTests::test_daily_kayak_report_groups_each_day_and_keeps_rates_operational_only PASSED [ 66%]
+tests/test_stage125_financial_activity_reports.py::Stage125ActivityFinancialReportTests::test_expense_form_forces_activity_or_explicit_shared_cost_choice PASSED [ 70%]
+tests/test_stage125_financial_activity_reports.py::Stage125ActivityFinancialReportTests::test_kayak_report_separates_unallocated_cost_and_estimates_per_boat_operation PASSED [ 75%]
+tests/test_stage125_financial_activity_reports.py::Stage125ActivityFinancialReportTests::test_reports_selector_contains_requested_three_financial_options_and_compact_buttons PASSED [ 79%]
+tests/test_stage125_financial_activity_reports.py::Stage125ActivityFinancialReportTests::test_rowing_report_sums_subscription_and_activity_revenue_and_wages PASSED [ 83%]
+tests/test_stage125_financial_activity_reports.py::Stage125ActivityFinancialReportTests::test_source_expenses_without_posted_journal_are_flagged_not_silently_omitted PASSED [ 87%]
+tests/test_stage130_historical_dates.py::test_historical_dates_are_accepted PASSED [ 91%]
+tests/test_stage130_historical_dates.py::test_revenue_date_is_canonical_water_entry_date_and_customer_is_editable PASSED [ 95%]
+tests/test_stage130_historical_dates.py::test_main_report_shows_requested_period PASSED [100%]
+
+============================== 24 passed in 5.43s ==============================
+BATCH 44 EXIT=0 ELAPSED=7.0s
+
+========== SHARD 4/4 BATCH 45 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 22 items
+
+tests/test_stage141_compact_workspace_ui.py::Stage141CompactWorkspaceUITests::test_action_buttons_use_compact_padding_and_readable_floor PASSED [  4%]
+tests/test_stage141_compact_workspace_ui.py::Stage141CompactWorkspaceUITests::test_tables_keep_readable_density PASSED [  9%]
+tests/test_stage141_compact_workspace_ui.py::Stage141CompactWorkspaceUITests::test_ttk_buttons_are_compact PASSED [ 13%]
+tests/test_stage141_compact_workspace_ui.py::Stage141CompactWorkspaceUITests::test_version_is_consistent PASSED [ 18%]
+tests/test_stage141_compact_workspace_ui.py::Stage141CompactWorkspaceUITests::test_workspace_rails_are_narrower_to_expand_data_area PASSED [ 22%]
+tests/test_stage147_expense_taxonomy.py::Stage147ExpenseTaxonomyTests::test_all_expense_subcategories_have_valid_expense_accounts PASSED [ 27%]
+tests/test_stage147_expense_taxonomy.py::Stage147ExpenseTaxonomyTests::test_approved_thirteen_main_categories PASSED [ 31%]
+tests/test_stage147_expense_taxonomy.py::Stage147ExpenseTaxonomyTests::test_legacy_subcategory_reparenting_preserves_id_and_expense_reference PASSED [ 36%]
+tests/test_stage147_expense_taxonomy.py::Stage147ExpenseTaxonomyTests::test_seed_is_idempotent_and_keeps_subcategory_ids PASSED [ 40%]
+tests/test_stage147_expense_taxonomy.py::Stage147ExpenseTaxonomyTests::test_subscription_expense_and_captain_payment_workspaces_expose_edit_delete_actions PASSED [ 45%]
+tests/test_stage147_expense_taxonomy.py::Stage147ExpenseTaxonomyTests::test_user_requested_subcategories_exist PASSED [ 50%]
+tests/test_stage151_captain_wage_balances.py::Stage151CaptainWageBalanceTests::test_captain_payments_remain_cash_only PASSED [ 54%]
+tests/test_stage151_captain_wage_balances.py::Stage151CaptainWageBalanceTests::test_report_separates_daily_kayak_and_monthly_rowing PASSED [ 59%]
+tests/test_stage151_captain_wage_balances.py::Stage151CaptainWageBalanceTests::test_workspace_displays_cash_payments_without_liability_balances PASSED [ 63%]
+tests/test_stage156_persistent_user_data.py::PersistentUserDataStage156Tests::test_clean_start_uses_master_seed_and_never_imports_old_profile PASSED [ 68%]
+tests/test_stage156_persistent_user_data.py::PersistentUserDataStage156Tests::test_existing_clean_start_database_is_never_overwritten PASSED [ 72%]
+tests/test_stage160_activity_specific_revenue_ui.py::Stage160ActivitySpecificRevenueUITests::test_activity_specific_field_labels_are_used PASSED [ 77%]
+tests/test_stage160_activity_specific_revenue_ui.py::Stage160ActivitySpecificRevenueUITests::test_customer_picker_is_not_limited_to_kayak_segment PASSED [ 81%]
+tests/test_stage160_activity_specific_revenue_ui.py::Stage160ActivitySpecificRevenueUITests::test_daily_totals_use_selected_activity_not_hardcoded_kayak PASSED [ 86%]
+tests/test_stage160_activity_specific_revenue_ui.py::Stage160ActivitySpecificRevenueUITests::test_localized_activity_aliases_are_resolved PASSED [ 90%]
+tests/test_stage160_activity_specific_revenue_ui.py::Stage160ActivitySpecificRevenueUITests::test_recent_panel_is_reserved_before_expandable_workspace PASSED [ 95%]
+tests/test_stage160_activity_specific_revenue_ui.py::Stage160ActivitySpecificRevenueUITests::test_rowing_source_opens_unified_revenue_form_with_rowing_fields PASSED [100%]
+
+============================== 22 passed in 1.88s ==============================
+BATCH 45 EXIT=0 ELAPSED=3.4s
+
+========== SHARD 4/4 BATCH 46 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 13 items
+
+tests/test_stage164_rental_direction.py::Stage165RentalDirectionTests::test_lessor_is_required_only_for_rental_expense PASSED [  7%]
+tests/test_stage164_rental_direction.py::Stage165RentalDirectionTests::test_revenue_form_is_for_academy_boats_rented_to_customer PASSED [ 15%]
+tests/test_stage167_kayak_actionbar.py::Stage167KayakActionbarTests::test_entry_has_save_print_cancel_customers_and_booking_actions PASSED [ 23%]
+tests/test_stage167_kayak_actionbar.py::Stage167KayakActionbarTests::test_manual_customer_toggle_is_visible_and_controls_editability PASSED [ 30%]
+tests/test_stage167_kayak_actionbar.py::Stage167KayakActionbarTests::test_payment_grid_uses_zero_gutters_for_single_line_borders PASSED [ 38%]
+tests/test_stage167_kayak_actionbar.py::Stage167KayakActionbarTests::test_save_and_print_uses_current_recent_register PASSED [ 46%]
+tests/test_stage172_approved_revenue_source_panel.py::Stage172ApprovedRevenueSourcePanelTests::test_each_tile_resolves_to_an_activity_and_its_revenue_account PASSED [ 53%]
+tests/test_stage172_approved_revenue_source_panel.py::Stage172ApprovedRevenueSourcePanelTests::test_source_tiles_include_all_nine_supported_revenue_sources PASSED [ 61%]
+tests/test_stage176_captain_rate_design.py::Stage176CaptainRateDesignTests::test_form_has_branded_shell_five_rows_launch_and_live_total PASSED [ 69%]
+tests/test_stage176_captain_rate_design.py::Stage176CaptainRateDesignTests::test_manual_rate_saves_as_paid_cash_payment PASSED [ 76%]
+tests/test_stage176_captain_rate_design.py::Stage176CaptainRateDesignTests::test_release_version_is_consistent PASSED [ 84%]
+tests/test_stage181_party_transactions.py::Stage181PartyTransactionTests::test_due_then_payment_posts_on_each_actual_transaction_date PASSED [ 92%]
+tests/test_stage181_party_transactions.py::Stage181PartyTransactionTests::test_invalid_or_zero_amount_does_not_post PASSED [100%]
+
+============================== 13 passed in 1.13s ==============================
+BATCH 46 EXIT=0 ELAPSED=2.8s
+
+========== SHARD 4/4 BATCH 47 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 16 items
+
+tests/test_stage189_supplier_subledger_reconciliation.py::SupplierSubledgerReconciliationStage189Tests::test_flags_orphaned_supplier_party_account PASSED [  6%]
+tests/test_stage189_supplier_subledger_reconciliation.py::SupplierSubledgerReconciliationStage189Tests::test_flags_supplier_without_dedicated_subledger_account PASSED [ 12%]
+tests/test_stage189_supplier_subledger_reconciliation.py::SupplierSubledgerReconciliationStage189Tests::test_rejects_invalid_dates PASSED [ 18%]
+tests/test_stage189_supplier_subledger_reconciliation.py::SupplierSubledgerReconciliationStage189Tests::test_reports_linked_supplier_balance_from_posted_ledger PASSED [ 25%]
+tests/test_stage203_revenue_and_captain_form_compaction.py::Stage203RevenueAndCaptainFormCompactionTests::test_all_revenue_activity_forms_use_narrow_daily_summary_rail PASSED [ 31%]
+tests/test_stage203_revenue_and_captain_form_compaction.py::Stage203RevenueAndCaptainFormCompactionTests::test_captain_rate_dialog_fits_common_screens_and_keeps_five_rows PASSED [ 37%]
+tests/test_stage203_revenue_and_captain_form_compaction.py::Stage203RevenueAndCaptainFormCompactionTests::test_release_version_unchanged PASSED [ 43%]
+tests/test_stage222_full_form_designer_save.py::test_full_form_designer_toolbar_has_explicit_save_preview_undo_restore PASSED [ 50%]
+tests/test_stage222_full_form_designer_save.py::test_full_form_layout_snapshot_and_save_are_outside_finance_database PASSED [ 56%]
+tests/test_stage222_full_form_designer_save.py::test_design_mode_exposes_whole_form_drag_canvas PASSED [ 62%]
+tests/test_stage226_hidden_element_persists_on_new_entry.py::test_hidden_element_has_recreation_stable_alias PASSED [ 68%]
+tests/test_stage226_hidden_element_persists_on_new_entry.py::test_new_form_reapplies_hidden_alias_when_exact_widget_key_changes PASSED [ 75%]
+tests/test_stage226_hidden_element_persists_on_new_entry.py::test_delete_saves_both_exact_and_stable_hidden_markers PASSED [ 81%]
+tests/test_stage232_rowing_attendance_companion_and_rates.py::Stage232RowingAttendanceTests::test_only_present_subscribers_consume_sessions PASSED [ 87%]
+tests/test_stage232_rowing_attendance_companion_and_rates.py::Stage232RowingAttendanceTests::test_rate_100_for_three_or_four_present PASSED [ 93%]
+tests/test_stage232_rowing_attendance_companion_and_rates.py::Stage232RowingAttendanceTests::test_rate_90_for_one_or_two_present_and_assistant_is_saved PASSED [100%]
+
+============================== 16 passed in 1.95s ==============================
+BATCH 47 EXIT=0 ELAPSED=3.6s
+
+========== SHARD 4/4 BATCH 48 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 12 items
+
+tests/test_stage237_revenue_form_visibility_guard.py::test_revenue_workspace_ignores_stale_designer_visibility_and_geometry PASSED [  8%]
+tests/test_stage237_revenue_form_visibility_guard.py::test_revenue_form_keeps_a_dedicated_green_save_action PASSED [ 16%]
+tests/test_stage244_financial_correction_and_entry_search.py::Stage244FinancialCorrectionTests::test_captain_rate_correction_never_changes_existing_cash_journal PASSED [ 25%]
+tests/test_stage244_financial_correction_and_entry_search.py::Stage244FinancialCorrectionTests::test_captain_rate_correction_updates_operational_data_without_journal PASSED [ 33%]
+tests/test_stage244_financial_correction_and_entry_search.py::Stage244FinancialCorrectionTests::test_revenue_date_no_keeps_posted_journal_unchanged PASSED [ 41%]
+tests/test_stage244_financial_correction_and_entry_search.py::Stage244FinancialCorrectionTests::test_revenue_date_yes_updates_linked_journals_in_place PASSED [ 50%]
+tests/test_stage246_admin_correction_gate.py::test_admin_gate_checks_authenticated_role_code PASSED [ 58%]
+tests/test_stage246_admin_correction_gate.py::test_record_correction_entry_points_require_admin PASSED [ 66%]
+tests/test_stage251_financial_delete_admin_gate.py::test_financial_source_delete_requires_admin_correction_gate PASSED [ 75%]
+tests/test_stage251_financial_delete_admin_gate.py::test_financial_source_delete_keeps_permission_check_after_admin_gate PASSED [ 83%]
+tests/test_stage261_rowing_subscription_report_delete.py::test_monthly_registry_has_selected_subscription_delete_action PASSED [ 91%]
+tests/test_stage261_rowing_subscription_report_delete.py::test_subscription_delete_service_is_backup_audited_and_link_aware PASSED [100%]
+
+============================== 12 passed in 1.64s ==============================
+BATCH 48 EXIT=0 ELAPSED=3.3s
+
+========== SHARD 4/4 BATCH 49 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 21 items
+
+tests/test_stage265_free_customer_name.py::test_direct_form_accepts_a_new_unlinked_customer_name PASSED [  4%]
+tests/test_stage265_free_customer_name.py::test_reception_revenue_supports_unlinked_customer_name PASSED [  9%]
+tests/test_stage278_direct_forms_window_controls.py::test_direct_forms_keep_standard_windows_caption_controls PASSED [ 14%]
+tests/test_stage278_direct_forms_window_controls.py::test_direct_forms_have_minimize_maximize_and_restore_controls PASSED [ 19%]
+tests/test_stage283_unified_journal_and_cash_flow.py::Stage283UnifiedJournalAndCashFlowTests::test_cash_flow_report_is_selectable_from_reports_center PASSED [ 23%]
+tests/test_stage283_unified_journal_and_cash_flow.py::Stage283UnifiedJournalAndCashFlowTests::test_cash_flow_summary_is_based_on_posted_journals_and_selected_dates PASSED [ 28%]
+tests/test_stage283_unified_journal_and_cash_flow.py::Stage283UnifiedJournalAndCashFlowTests::test_unified_journal_screen_contains_parallel_debit_credit_and_period_controls PASSED [ 33%]
+tests/test_stage285_inventory_ui.py::test_main_navigation_exposes_inventory_workspace PASSED [ 38%]
+tests/test_stage285_inventory_ui.py::test_inventory_workspace_has_direct_item_receipt_issue_opening_and_register_actions PASSED [ 42%]
+tests/test_stage285_inventory_ui.py::test_item_and_movement_forms_call_journalled_database_functions PASSED [ 47%]
+tests/test_stage285_inventory_ui.py::test_equipment_generic_edit_form_does_not_expose_quantity_field PASSED [ 52%]
+tests/test_stage289_form_layout_and_general_ledger_permissions.py::Stage289GeneralLedgerPermissionTests::test_admin_legacy_fallback_does_not_depend_on_username PASSED [ 57%]
+tests/test_stage289_form_layout_and_general_ledger_permissions.py::Stage289GeneralLedgerPermissionTests::test_admin_role_can_view_general_ledger_module PASSED [ 61%]
+tests/test_stage289_form_layout_and_general_ledger_permissions.py::Stage289GeneralLedgerPermissionTests::test_all_general_ledger_views_use_registered_view_action PASSED [ 66%]
+tests/test_stage289_form_layout_and_general_ledger_permissions.py::Stage289GeneralLedgerPermissionTests::test_known_lowercase_role_code_is_canonicalized PASSED [ 71%]
+tests/test_stage289_form_layout_and_general_ledger_permissions.py::Stage289GeneralLedgerPermissionTests::test_legacy_mixed_case_admin_role_is_migrated_and_can_view_ledger PASSED [ 76%]
+tests/test_stage289_form_layout_and_general_ledger_permissions.py::Stage289StandardFormLayoutTests::test_fixed_assets_and_party_forms_use_the_same_standard_dialog PASSED [ 80%]
+tests/test_stage289_form_layout_and_general_ledger_permissions.py::Stage289StandardFormLayoutTests::test_kayak_owner_workspace_is_resizable_and_has_explicit_controls PASSED [ 85%]
+tests/test_stage289_form_layout_and_general_ledger_permissions.py::Stage289StandardFormLayoutTests::test_party_form_choices_are_arabic_but_saved_as_database_codes PASSED [ 90%]
+tests/test_stage289_form_layout_and_general_ledger_permissions.py::Stage289StandardFormLayoutTests::test_standard_dialog_keeps_action_bar_and_supports_native_window_controls PASSED [ 95%]
+tests/test_stage289_form_layout_and_general_ledger_permissions.py::Stage289StandardFormLayoutTests::test_standard_dialog_uses_compact_aligned_rtl_fields_and_fixed_footer PASSED [100%]
+
+============================== 21 passed in 2.59s ==============================
+BATCH 49 EXIT=0 ELAPSED=4.2s
+
+========== SHARD 4/4 BATCH 50 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 14 items
+
+tests/test_stage294_monthly_boat_days_view.py::test_monthly_fleet_days_returns_only_selected_month_not_lifetime_count PASSED [  7%]
+tests/test_stage294_monthly_boat_days_view.py::test_monthly_fleet_days_rejects_invalid_month_format PASSED [ 14%]
+tests/test_stage294_monthly_boat_days_view.py::test_owner_workspace_shows_selected_month_days_and_filters_operation_register PASSED [ 21%]
+tests/test_stage294_monthly_boat_days_view.py::test_version_metadata_is_consistent_for_stage294 PASSED [ 28%]
+tests/test_stage298_release_gate.py::test_release_version_is_consistent PASSED [ 35%]
+tests/test_stage298_release_gate.py::test_windows_batch_entrypoints_have_no_utf8_bom PASSED [ 42%]
+tests/test_stage298_release_gate.py::test_direct_registration_uses_current_name_suggestions PASSED [ 50%]
+tests/test_stage301_registration_dialogs.py::test_refund_action_opens_dedicated_registration_dialog PASSED [ 57%]
+tests/test_stage301_registration_dialogs.py::test_owner_registration_button_opens_owner_registration_form PASSED [ 64%]
+tests/test_stage301_registration_dialogs.py::test_new_operating_day_button_opens_registration_form_not_only_clear_fields PASSED [ 71%]
+tests/test_stage304_staff_payroll_ui.py::test_stage304_navigation_and_ui_actions_exist PASSED [ 78%]
+tests/test_stage304_staff_payroll_ui.py::test_stage304_accounting_separation_and_guardrails PASSED [ 85%]
+tests/test_stage308_staff_final_settlement.py::test_staff_linked_advance_and_final_settlement PASSED [ 92%]
+tests/test_stage308_staff_final_settlement.py::test_final_settlement_rejects_advance_offset_above_balance PASSED [100%]
+
+============================== 14 passed in 1.92s ==============================
+BATCH 50 EXIT=0 ELAPSED=3.5s
+
+========== SHARD 4/4 BATCH 51 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 11 items
+
+tests/test_stage311_staff_settlement_approval.py::test_settlement_payment_requires_admin_approval PASSED [  9%]
+tests/test_stage311_staff_settlement_approval.py::test_advance_offsets_cannot_be_used_twice PASSED [ 18%]
+tests/test_stage311_staff_settlement_approval.py::test_admin_only_settlement_approval PASSED [ 27%]
+tests/test_stage316_staff_full_lifecycle.py::test_staff_advance_settlement_approval_and_partial_payments_reconcile PASSED [ 36%]
+tests/test_stage321_linked_kayak_operation_deletion.py::Stage321LinkedKayakDeletionTests::test_delete_blocks_when_daily_payout_covers_other_valid_operations PASSED [ 45%]
+tests/test_stage321_linked_kayak_operation_deletion.py::Stage321LinkedKayakDeletionTests::test_delete_operation_removes_operational_assignment_and_revenue_journal PASSED [ 54%]
+tests/test_stage321_linked_kayak_operation_deletion.py::Stage321LinkedKayakDeletionTests::test_delete_operation_reverses_matching_cash_payout_and_keeps_history PASSED [ 63%]
+tests/test_stage325_custody_register.py::test_custody_item_is_recorded_without_gl_posting PASSED [ 72%]
+tests/test_stage325_custody_register.py::test_custody_return_is_audited_and_not_repeatable PASSED [ 81%]
+tests/test_stage32_captain_directory.py::CaptainDirectoryTests::test_captain_directory_menu_opens_registered_list_not_add_dialog PASSED [ 90%]
+tests/test_stage32_captain_directory.py::CaptainDirectoryTests::test_captain_directory_query_includes_active_and_inactive_records PASSED [100%]
+
+============================== 11 passed in 3.76s ==============================
+BATCH 51 EXIT=0 ELAPSED=5.4s
+
+========== SHARD 4/4 BATCH 52 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 21 items
+
+tests/test_stage334_global_captain_name_picker.py::test_every_standard_form_captain_combo_uses_shared_picker PASSED [  4%]
+tests/test_stage334_global_captain_name_picker.py::test_prefix_search_returns_canonical_full_name_for_ham_and_om PASSED [  9%]
+tests/test_stage334_global_captain_name_picker.py::test_spelling_variants_resolve_to_single_canonical_captain PASSED [ 14%]
+tests/test_stage334_global_captain_name_picker.py::test_custom_rowing_kayak_and_payments_forms_use_shared_picker PASSED [ 19%]
+tests/test_stage334_global_captain_name_picker.py::test_whatsapp_captain_recipient_is_searchable PASSED [ 23%]
+tests/test_stage342_day_close_policy.py::Stage342DayClosePolicyTests::test_close_error_does_not_claim_rowing_wage_journals_are_required PASSED [ 28%]
+tests/test_stage342_day_close_policy.py::Stage342DayClosePolicyTests::test_rowing_session_rates_do_not_block_day_close_or_claim_missing_journal PASSED [ 33%]
+tests/test_stage346_historical_year_selector.py::test_month_bounds_accept_earliest_year PASSED [ 38%]
+tests/test_stage346_historical_year_selector.py::test_month_bounds_accept_pre_1900_leap_february PASSED [ 42%]
+tests/test_stage346_historical_year_selector.py::test_month_bounds_accept_maximum_year_without_overflow PASSED [ 47%]
+tests/test_stage346_historical_year_selector.py::test_month_bounds_rejects_out_of_range_year_and_month PASSED [ 52%]
+tests/test_stage346_historical_year_selector.py::test_dashboard_year_selector_is_editable_and_has_no_2020_floor PASSED [ 57%]
+tests/test_stage351_fixed_asset_register_metadata.py::test_fixed_asset_register_stores_location_condition_custodian_and_valuation_date PASSED [ 61%]
+tests/test_stage351_fixed_asset_register_metadata.py::test_fixed_asset_metadata_update_does_not_change_acquisition_journal_or_cost PASSED [ 66%]
+tests/test_stage355_kayak_settlement_transport_completion.py::Stage355SettlementTransportCompletionTests::test_legacy_expense_candidate_search_is_read_only PASSED [ 71%]
+tests/test_stage355_kayak_settlement_transport_completion.py::Stage355SettlementTransportCompletionTests::test_owner_days_cannot_exceed_fleet_days PASSED [ 76%]
+tests/test_stage355_kayak_settlement_transport_completion.py::Stage355SettlementTransportCompletionTests::test_owner_settlement_formula_uses_actual_fleet_boat_days PASSED [ 80%]
+tests/test_stage355_kayak_settlement_transport_completion.py::Stage355SettlementTransportCompletionTests::test_transport_account_is_separate_from_existing_payroll_account PASSED [ 85%]
+tests/test_stage355_kayak_settlement_transport_completion.py::Stage355SettlementTransportCompletionTests::test_transport_allowance_categories_post_to_one_dedicated_account PASSED [ 90%]
+tests/test_stage355_kayak_settlement_transport_completion.py::Stage355SettlementTransportCompletionTests::test_transport_summary_groups_by_beneficiary_without_double_counting PASSED [ 95%]
+tests/test_stage355_kayak_settlement_transport_completion.py::Stage355SettlementTransportCompletionTests::test_ui_preview_uses_fleet_boat_days_in_same_formula_as_database PASSED [100%]
+
+============================== 21 passed in 5.13s ==============================
+BATCH 52 EXIT=0 ELAPSED=6.8s
+
+========== SHARD 4/4 BATCH 53 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 14 items
+
+tests/test_stage359_asset_dashboard_wiring.py::test_asset_statistics_is_linked_from_assets_workspace_and_main_menu PASSED [  7%]
+tests/test_stage359_asset_dashboard_wiring.py::test_windows_build_keeps_published_setup_until_candidate_is_verified PASSED [ 14%]
+tests/test_stage362_direct_kayak_participants.py::test_direct_kayak_revenue_collects_real_participant_count PASSED [ 21%]
+tests/test_stage362_direct_kayak_participants.py::test_kayak_participant_count_is_validated_before_save PASSED [ 28%]
+tests/test_stage368_direct_revenue_accounting_visibility.py::test_direct_revenue_form_displays_posting_account PASSED [ 35%]
+tests/test_stage368_direct_revenue_accounting_visibility.py::test_direct_revenue_register_displays_waffarha_commission_and_receivable PASSED [ 42%]
+tests/test_stage368_direct_revenue_accounting_visibility.py::test_stage_version_is_aligned PASSED [ 50%]
+tests/test_stage38_accounting_periods.py::Stage38AccountingPeriodsTests::test_close_and_status PASSED [ 57%]
+tests/test_stage38_accounting_periods.py::Stage38AccountingPeriodsTests::test_invalid_date_range_rejected PASSED [ 64%]
+tests/test_stage38_accounting_periods.py::Stage38AccountingPeriodsTests::test_overlap_rejected PASSED [ 71%]
+tests/test_stage38_accounting_periods.py::Stage38AccountingPeriodsTests::test_reopen_requires_reason_and_audits PASSED [ 78%]
+tests/test_stage42_release_candidate.py::Stage42ReleaseCandidateTests::test_installer_keeps_user_database_outside_program_folder PASSED [ 85%]
+tests/test_stage42_release_candidate.py::Stage42ReleaseCandidateTests::test_version_is_consistent PASSED [ 92%]
+tests/test_stage42_release_candidate.py::Stage42ReleaseCandidateTests::test_windows_handoff_warns_seed_is_not_access_migration PASSED [100%]
+
+============================== 14 passed in 1.43s ==============================
+BATCH 53 EXIT=0 ELAPSED=3.3s
+
+========== SHARD 4/4 BATCH 54 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 21 items
+
+tests/test_stage46_journal_reversal.py::JournalReversalTests::test_closed_period_reversal_is_blocked PASSED [  4%]
+tests/test_stage46_journal_reversal.py::JournalReversalTests::test_duplicate_reversal_is_blocked PASSED [  9%]
+tests/test_stage46_journal_reversal.py::JournalReversalTests::test_invalid_date_and_missing_reason_are_blocked PASSED [ 14%]
+tests/test_stage46_journal_reversal.py::JournalReversalTests::test_reversal_journal_is_balanced_and_net_effect_is_zero PASSED [ 19%]
+tests/test_stage46_journal_reversal.py::JournalReversalTests::test_reversal_swaps_debit_credit_and_preserves_original PASSED [ 23%]
+tests/test_stage46_journal_reversal.py::JournalReversalTests::test_unbalanced_original_is_blocked PASSED [ 28%]
+tests/test_stage49_captain_payment_correction_ui.py::Stage49CaptainCorrectionUITests::test_cancellation_routes_through_audited_reversal_service PASSED [ 33%]
+tests/test_stage49_captain_payment_correction_ui.py::Stage49CaptainCorrectionUITests::test_captain_payment_workspace_exposes_safe_correction_and_reversal_cancel PASSED [ 38%]
+tests/test_stage49_captain_payment_correction_ui.py::Stage49CaptainCorrectionUITests::test_correction_routes_through_atomic_accounting_service PASSED [ 42%]
+tests/test_stage54_rowing_session_rules.py::Stage54RowingRulesTests::test_four_trainees_allowed_and_rate_remains_100 PASSED [ 47%]
+tests/test_stage54_rowing_session_rules.py::Stage54RowingRulesTests::test_one_trainee_rate_is_90_and_reception_customer_is_linked PASSED [ 52%]
+tests/test_stage54_rowing_session_rules.py::Stage54RowingRulesTests::test_two_trainees_rate_is_90_once_per_session PASSED [ 57%]
+tests/test_stage58_booking_pricing_entities.py::Stage58BookingPricingTests::test_fixed_discount PASSED [ 61%]
+tests/test_stage58_booking_pricing_entities.py::Stage58BookingPricingTests::test_negative_amount_rejected PASSED [ 66%]
+tests/test_stage58_booking_pricing_entities.py::Stage58BookingPricingTests::test_percentage_discount_and_net_balance PASSED [ 71%]
+tests/test_stage58_booking_pricing_entities.py::Stage58BookingPricingTests::test_percentage_over_100_rejected PASSED [ 76%]
+tests/test_stage58_booking_pricing_entities.py::Stage58BookingPricingTests::test_unit_price_calculates_gross PASSED [ 80%]
+tests/test_stage61_external_backup.py::Stage61ExternalBackupTests::test_backup_manager_exposes_external_copy_and_hash PASSED [ 85%]
+tests/test_stage61_external_backup.py::Stage61ExternalBackupTests::test_external_backup_copy_is_verified_and_byte_identical PASSED [ 90%]
+tests/test_stage61_external_backup.py::Stage61ExternalBackupTests::test_external_backup_does_not_overwrite_existing_file PASSED [ 95%]
+tests/test_stage61_external_backup.py::Stage61ExternalBackupTests::test_external_backup_rejects_source_as_destination PASSED [100%]
+
+============================== 21 passed in 5.83s ==============================
+BATCH 54 EXIT=0 ELAPSED=7.5s
+
+========== SHARD 4/4 BATCH 55 (5 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 14 items
+
+tests/test_stage65_linked_deletion_ui.py::test_financial_workspaces_expose_linked_delete_and_confirm_it PASSED [  7%]
+tests/test_stage65_linked_deletion_ui.py::test_financial_correction_screen_is_not_part_of_the_ui PASSED [ 14%]
+tests/test_stage72_footer_username.py::FooterUsernameTests::test_installer_and_source_versions_match PASSED [ 21%]
+tests/test_stage72_footer_username.py::FooterUsernameTests::test_username_is_shown_at_lower_left PASSED [ 28%]
+tests/test_stage76_reports_center.py::Stage76ReportsCenterTests::test_release_folder_is_created_before_build_steps PASSED [ 35%]
+tests/test_stage76_reports_center.py::Stage76ReportsCenterTests::test_reports_center_exposes_five_report_views PASSED [ 42%]
+tests/test_stage76_reports_center.py::Stage76ReportsCenterTests::test_version_matches_installer PASSED [ 50%]
+tests/test_stage81_kayak_net_and_flexible_rates.py::Stage81KayakRulesTests::test_invalid_period_and_percent_are_rejected PASSED [ 57%]
+tests/test_stage81_kayak_net_and_flexible_rates.py::Stage81KayakRulesTests::test_kayak_wage_is_expensed_once_when_cash_payment_is_recorded PASSED [ 64%]
+tests/test_stage81_kayak_net_and_flexible_rates.py::Stage81KayakRulesTests::test_net_report_deducts_captain_wages_and_calculates_owner_share PASSED [ 71%]
+tests/test_stage81_kayak_net_and_flexible_rates.py::Stage81KayakRulesTests::test_owner_share_is_calculated_per_kayak_only_when_linked_permit_exists PASSED [ 78%]
+tests/test_stage81_kayak_net_and_flexible_rates.py::Stage81KayakRulesTests::test_percentage_captain_rate_is_based_on_operation_revenue PASSED [ 85%]
+tests/test_stage86_allowed_revenue_discount.py::AllowedRevenueDiscountTests::test_discount_cannot_exceed_gross PASSED [ 92%]
+tests/test_stage86_allowed_revenue_discount.py::AllowedRevenueDiscountTests::test_discount_is_separate_contra_revenue_and_receipts_are_net PASSED [100%]
+
+============================== 14 passed in 3.01s ==============================
+BATCH 55 EXIT=0 ELAPSED=4.6s
+
+========== SHARD 4/4 BATCH 56 (2 files) ==========
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.0.2, pluggy-1.6.0 -- /opt/pyvenv/bin/python
+cachedir: .pytest_cache
+metadata: {'Python': '3.13.5', 'Platform': 'Linux-6.18.64-x86_64-with-glibc2.41', 'Packages': {'pytest': '9.0.2', 'pluggy': '1.6.0'}, 'Plugins': {'anyio': '4.13.0', 'ddtrace': '4.4.0', 'Faker': '40.1.2', 'asyncio': '1.3.0', 'cov': '7.0.0', 'json-report': '1.5.0', 'metadata': '3.1.1'}, 'PLATFORM': 'linux/amd64', 'CI': 'true'}
+rootdir: /mnt/data/stage369_full/OARSAIL_PLATINUM_2026_STAGE368_71.9.150
+plugins: anyio-4.13.0, ddtrace-4.4.0, Faker-40.1.2, asyncio-1.3.0, cov-7.0.0, json-report-1.5.0, metadata-3.1.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 8 items
+
+tests/test_stage96_waffarha_receivables_report.py::Stage96WaffarhaReceivablesReportTests::test_report_combines_legacy_and_institutional_and_applies_collections_once PASSED [ 12%]
+tests/test_stage96_waffarha_receivables_report.py::Stage96WaffarhaReceivablesReportTests::test_report_rejects_reversed_dates PASSED [ 25%]
+tests/test_stage96_waffarha_receivables_report.py::Stage96WaffarhaReceivablesReportTests::test_ui_exposes_report_and_both_exports PASSED [ 37%]
+tests/test_stage96_waffarha_receivables_report.py::Stage96WaffarhaReceivablesReportTests::test_waffarha_institutional_service_applies_fixed_ten_percent PASSED [ 50%]
+tests/test_user_guide_and_branding.py::UserGuideAndBrandingTests::test_arabic_user_guide_exists_and_covers_core_workflows PASSED [ 62%]
+tests/test_user_guide_and_branding.py::UserGuideAndBrandingTests::test_branding_save_refreshes_dashboard PASSED [ 75%]
+tests/test_user_guide_and_branding.py::UserGuideAndBrandingTests::test_build_bundles_docs_for_help_menu PASSED [ 87%]
+tests/test_user_guide_and_branding.py::UserGuideAndBrandingTests::test_help_menu_opens_embedded_user_guide PASSED [100%]
+
+============================== 8 passed in 1.23s ===============================
+BATCH 56 EXIT=0 ELAPSED=2.9s
+SUCCESS: All 56 test batches passed.

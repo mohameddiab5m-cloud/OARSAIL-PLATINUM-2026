@@ -1,0 +1,16 @@
+OARSAIL PLATINUM 2026 – Stage243
+Full source test run
+
+Python syntax compilation: PASS (compileall -q src tests)
+Test files: 172
+Isolated shards: 4 / 4 PASS
+Shard 1: 171 passed, 5 subtests passed
+Shard 2: 173 passed, 2 subtests passed
+Shard 3: 153 passed, 515 subtests passed
+Shard 4: 156 passed, 8 subtests passed
+TOTAL: 653 passed, 530 subtests passed
+
+Build packaging on Windows (PyInstaller + Inno Setup): NOT RUN in this environment.
+Windows GUI launch and real installer acceptance: NOT RUN.
+This archive contains source code, assets, documentation, installer script, and all 172 Python test files.
+No generated Setup.exe is included.

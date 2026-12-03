@@ -1,0 +1,5 @@
+Stage181 targeted validation
+- python -m compileall -q src: PASS
+- python -m unittest tests.test_stage181_party_transactions tests.test_stage180_customer_account_autocreate tests.test_stage179_manual_kayak_owner_allocation -v: PASS (6 tests)
+- python -m unittest discover -s tests -v: timed out during Stage44 tests; full suite status INCOMPLETE, not PASS.
+- Windows installer: NOT BUILT / NOT TESTED.

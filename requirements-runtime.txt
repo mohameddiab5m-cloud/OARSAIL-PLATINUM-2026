@@ -1,0 +1,7 @@
+# Dependencies required to run AcademyOSL from source on Windows
+pyodbc>=5.1,<6
+openpyxl>=3.1,<4
+Pillow>=10.4,<12
+
+arabic-reshaper>=3.0.0,<4
+python-bidi>=0.6.0,<1

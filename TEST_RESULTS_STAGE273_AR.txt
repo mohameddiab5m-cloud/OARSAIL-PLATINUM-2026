@@ -1,0 +1,11 @@
+نتائج اختبارات OARSAIL PLATINUM 2026 – Stage273 / 71.9.62
+
+تم تشغيل: python run_tests_sharded.py
+عدد ملفات الاختبار: 190
+Shard 1: 185 passed + 10 subtests passed
+Shard 2: 162 passed + 10 subtests passed
+Shard 3: 170 passed + 510 subtests passed
+Shard 4: 194 passed
+النتيجة: SUCCESS – جميع مجموعات الاختبارات نجحت.
+
+ملاحظة: الاختبارات آلية على بيئة التطوير، ولا تغني عن بناء التطبيق واختباره فعليًا على Windows 11.

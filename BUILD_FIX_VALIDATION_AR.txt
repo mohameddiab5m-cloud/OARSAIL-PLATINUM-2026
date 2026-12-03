@@ -1,0 +1,8 @@
+OARSAIL PLATINUM 2026 - Stage369 / 71.9.151
+
+Stage365 integrates approved native forms into the Windows application paths: direct Kayak and Rowing revenue, immediate Kayak captain-rate payout tied to the originating revenue, five Kayak captains plus one launch captain, monthly Rowing captain wage payout, kayak owner settlement with cash/bank payment method, and the existing 13-main/68+-sub expense taxonomy with cascading selection. Rowing direct registration now exposes subscription sale and attendance-use actions. Existing expense, revenue, captain-rate and settlement record correction workflows remain available. Targeted integration tests cover linked immediate payout, correction, reversal on deletion, the five-captain limit, expense taxonomy integrity and bank settlement.
+
+Windows EXE/installer still requires native Windows 11 x64 build and verification; this Linux source-edit environment cannot create or validate the Windows installer.
+
+
+Stage369 adds revenue-account identity and separate Waffarha gross/commission/net columns. This note does not claim a Windows EXE, installer, or Windows GUI test was produced.

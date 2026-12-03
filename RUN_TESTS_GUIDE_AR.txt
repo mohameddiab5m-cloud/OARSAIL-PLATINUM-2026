@@ -1,0 +1,7 @@
+تشغيل اختبارات OARSAIL PLATINUM 2026
+
+- استخدم Python 3.11.
+- تثبيت المتطلبات: py -3.11 -m pip install -r requirements-build.txt
+- تشغيل الاختبارات: شغّل run_tests.bat أو نفّذ py -3.11 -m pytest -q tests
+- سكربت البناء build_windows.bat يشغّل مجموعة pytest نفسها قبل إنشاء التطبيق والمثبت.
+- لا يعتبر البناء ناجحًا إذا فشلت الاختبارات.

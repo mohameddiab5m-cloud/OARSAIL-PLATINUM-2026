@@ -1,0 +1,7 @@
+نتائج اختبارات OARSAIL PLATINUM 2026 – Stage 129
+Python syntax compilation: PASS
+Full pytest regression suite: 418 passed
+Subtests: 525 passed
+Exit code: 0
+
+ملاحظة التسليم: هذه حزمة مصدر معدلة. لم يتم بناء أو اختبار Setup.exe على Windows 11 في هذه البيئة.

@@ -1,0 +1,5 @@
+OARSAIL PLATINUM 2026 — Stage365 / 71.9.147
+
+إصلاح سبب اختفاء صفحة الإيرادات: استعلام العملاء كان يطلب عمود is_active غير الموجود في جدول customers، واستعلام الحجوزات كان يطلب entity_name غير الموجود في جدول reservations.
+تمت مواءمة الاستعلامين مع المخطط الفعلي: customers(customer_id, customer_name, phone) وreservations(group_name, participants, booking_type...)، مع ربط اسم العميل باسم المجموعة عند غياب ملف عميل.
+أضيف اختبار منع رجوع هذا التعارض. لم يتم تغيير البيانات أو حذف أي سجل.

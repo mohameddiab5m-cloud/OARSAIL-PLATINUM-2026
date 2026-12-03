@@ -1,0 +1,7 @@
+Stage178 focused regression
+compileall src tests: PASS
+35 focused tests: PASS
+0 failures
+Covered: kayak net report baseline, supplier invoice reconciliation, operational workflow, traditional manual captain rates, captain wage policy, cash-only payments, release metadata consistency, installer data-path safety, and SQLite-not-Access handoff warning.
+Full suite: NOT COMPLETED within the prior 300-second run. No full-suite pass is claimed.
+Windows Setup.exe: NOT BUILT / NOT TESTED.

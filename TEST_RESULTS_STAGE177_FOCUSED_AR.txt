@@ -1,0 +1,8 @@
+Stage177 focused verification
+
+compileall src tests: PASS
+Focused unit tests: 58 passed, 0 failed, 9.238 seconds
+Included: accounting, journal integrity, activity wage ratio, supplier reconciliation, cash-only captain wage policy, boat rental direction, traditional captain rate UI and database posting, Stage169 date display, Stage177 release consistency.
+
+Full test suite: NOT COMPLETED. The run exceeded the 300-second execution limit. No full-suite pass is claimed.
+Windows installer: NOT BUILT / NOT TESTED.

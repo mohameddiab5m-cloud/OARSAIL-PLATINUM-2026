@@ -1,0 +1,7 @@
+STAGE239 TEST RESULTS
+Python syntax compilation: PASS
+Selected regression tests: 67 passed
+Covered: all 9 revenue source tiles, revenue save workflow, form completeness,
+scroll visibility, expenses, suppliers, customer/party statements, accounting.
+Windows GUI runtime: NOT RUN
+Setup.exe build: NOT RUN

@@ -1,0 +1,5 @@
+OARSAIL PLATINUM 2026 — Stage 113 / Version 71.9.5
+
+Fixes: kayak net now deducts direct operating costs and accrued daily kayak captain wages; owner share is calculated from this net. Added a selected-revenue action to enter kayak captain rates and a complete browser preview before print/PDF.
+
+Validation: Python compile passed; 24 focused tests passed. Full suite and Windows installer have not been completed in this environment.
