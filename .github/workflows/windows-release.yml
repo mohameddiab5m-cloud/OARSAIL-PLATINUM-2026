@@ -9,7 +9,7 @@ on:
 jobs:
   build-windows-installer:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -28,7 +28,21 @@ jobs:
         shell: cmd
         run: RUN_FINAL_WINDOWS_RELEASE.bat
 
-      - name: Upload installer and build evidence
+      - name: Upload build diagnostics (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: OARSAIL-PLATINUM-2026-Windows-Build-Diagnostics
+          path: |
+            build_compileall.log
+            build_windows_tests.log
+            build_pyinstaller.log
+            build_inno_setup.log
+            release/WINDOWS_BUILD_LOG.txt
+          if-no-files-found: warn
+
+      - name: Upload verified installer and application
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: OARSAIL-PLATINUM-2026-Windows-Installer

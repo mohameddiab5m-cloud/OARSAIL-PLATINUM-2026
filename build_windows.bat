@@ -86,15 +86,14 @@ if errorlevel 1 (
 
 echo.
 echo Running the complete test suite. This may take several minutes...
-python run_tests_sharded.py > "build_windows_tests.log" 2>&1
-if errorlevel 1 (
+python -u run_tests_sharded.py > "build_windows_tests.log" 2>&1
+set "TEST_EXIT=%ERRORLEVEL%"
+type "build_windows_tests.log"
+if not "%TEST_EXIT%"=="0" (
   echo.
-  echo ERROR: Tests failed. The installer will NOT be built.
-  echo Full test output follows:
-  type "build_windows_tests.log"
+  echo ERROR: Tests failed or were interrupted (exit %TEST_EXIT%). The installer will NOT be built.
   goto :fail
 )
-type "build_windows_tests.log"
 
 echo.
 echo Building the application with PyInstaller...
@@ -109,11 +108,6 @@ if errorlevel 1 (
 
 if not exist "dist\OarSailPro\OarSailPro.exe" (
   echo ERROR: PyInstaller did not create dist\OarSailPro\OarSailPro.exe.
-  goto :fail
-)
-
-if not exist "dist\OarSailPro\OarSailPro.exe" (
-  echo ERROR: Required application EXE is missing after build.
   goto :fail
 )
 
