@@ -14,7 +14,7 @@ echo OARSAIL PLATINUM 2026 - Stage406 / %APP_VERSION% Windows release build > "%
 echo Started: %DATE% %TIME%>> "%LOG%"
 echo.>> "%LOG%"
 
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$os=Get-CimInstance Win32_OperatingSystem; if ([int]$os.ProductType -ne 1 -or [int]$os.BuildNumber -lt 19041) { Write-Error 'This release must be built on Windows 10/11 desktop (build 19041 or later).'; exit 20 }; Write-Output ('OS: ' + $os.Caption + ' / build ' + $os.BuildNumber)" >> "%LOG%" 2>&1
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$os=Get-CimInstance Win32_OperatingSystem; if ([int]$os.BuildNumber -lt 19041 -or (([int]$os.ProductType -ne 1) -and -not (($env:GITHUB_ACTIONS -eq $true) -and ([int]$os.ProductType -eq 3)))) { Write-Error 'This release must be built on Windows 10/11 desktop (build 19041 or later).'; exit 20 }; Write-Output ('OS: ' + $os.Caption + ' / build ' + $os.BuildNumber)" >> "%LOG%" 2>&1
 if errorlevel 1 goto :failed
 
 call build_windows.bat >> "%LOG%" 2>&1
