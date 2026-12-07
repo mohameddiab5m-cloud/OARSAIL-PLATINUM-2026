@@ -87,13 +87,19 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def verify_release(root: Path = ROOT, setup_override: Path | None = None) -> list[str]:
+def verify_release(
+    root: Path = ROOT,
+    setup_override: Path | None = None,
+    app_zip_override: Path | None = None,
+) -> list[str]:
     errors: list[str] = []
     app_dir = root / "dist" / "OarSailPro"
     app_exe = app_dir / "OarSailPro.exe"
     setup_exe = (setup_override if setup_override is not None else root / "release" / "OARSAIL_PLATINUM_2026_Setup.exe")
     setup_label = "OARSAIL_PLATINUM_2026_Setup.exe"
     app_zip = root / "release" / "OarSailPro_Windows_x64.zip"
+    if app_zip_override is not None:
+        app_zip = app_zip_override
 
     for artifact in (app_exe, setup_exe, app_zip):
         if not artifact.is_file():
@@ -136,8 +142,11 @@ def verify_release(root: Path = ROOT, setup_override: Path | None = None) -> lis
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--setup-path", type=Path, default=None)
+    parser.add_argument("--app-zip-path", type=Path, default=None)
     args = parser.parse_args()
-    errors = verify_release(setup_override=(ROOT / args.setup_path if args.setup_path and not args.setup_path.is_absolute() else args.setup_path))
+    setup_path = ROOT / args.setup_path if args.setup_path and not args.setup_path.is_absolute() else args.setup_path
+    app_zip_path = ROOT / args.app_zip_path if args.app_zip_path and not args.app_zip_path.is_absolute() else args.app_zip_path
+    errors = verify_release(setup_override=setup_path, app_zip_override=app_zip_path)
     if errors:
         for error in errors:
             print(f"ERROR: {error}", file=sys.stderr)

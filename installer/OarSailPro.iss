@@ -1,12 +1,12 @@
 #define MyAppName "OARSAIL PLATINUM 2026"
-#define MyAppVersion "71.9.151"
+#define MyAppVersion "71.9.181"
 #define MyAppPublisher "Oar & Sail"
 #define MyAppExeName "OarSailPro.exe"
 
 [Setup]
 AppId={{EEA10D3C-887D-4C19-AF45-14B3D83EBDF3}
 AppName={#MyAppName} - المتكاملة
-AppVersion=71.9.151
+AppVersion=71.9.181
 AppPublisher={#MyAppPublisher}
 DefaultDirName={autopf}\OARSAIL PLATINUM 2026
 DefaultGroupName=OARSAIL PLATINUM 2026 - المتكاملة

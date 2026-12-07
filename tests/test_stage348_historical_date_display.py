@@ -22,7 +22,7 @@ def test_historical_dates_display_consistently_without_strftime():
 def test_release_identity_stage348():
     app = (ROOT / "src" / "app.py").read_text(encoding="utf-8")
     iss = (ROOT / "installer" / "OarSailPro.iss").read_text(encoding="utf-8")
-    assert (ROOT / "VERSION.txt").read_text().strip() == "71.9.151"
-    assert "APP_STAGE = 369" in app
-    assert '#define MyAppVersion "71.9.151"' in iss
-    assert 'AppVersion=71.9.151' in iss
+    assert (ROOT / "VERSION.txt").read_text().strip() == "71.9.181"
+    assert "APP_STAGE = 406" in app
+    assert '#define MyAppVersion "71.9.181"' in iss
+    assert 'AppVersion=71.9.181' in iss

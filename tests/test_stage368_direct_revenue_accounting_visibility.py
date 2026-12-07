@@ -17,9 +17,9 @@ def test_direct_revenue_register_displays_waffarha_commission_and_receivable():
 
 
 def test_stage_version_is_aligned():
-    assert (ROOT / "VERSION.txt").read_text(encoding="utf-8").strip() == "71.9.151"
-    assert 'APP_STAGE = 369' in APP
+    assert (ROOT / "VERSION.txt").read_text(encoding="utf-8").strip() == "71.9.181"
+    assert 'APP_STAGE = 406' in APP
     installer = (ROOT / "installer" / "OarSailPro.iss").read_text(encoding="utf-8-sig")
-    assert '#define MyAppVersion "71.9.151"' in installer
+    assert '#define MyAppVersion "71.9.181"' in installer
     build = (ROOT / "build_windows.bat").read_text(encoding="utf-8-sig")
-    assert 'Stage 369' in build
+    assert 'Stage 406' in build

@@ -1,9 +1,11 @@
 import importlib.util
 import tempfile
 import unittest
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
 spec = importlib.util.spec_from_file_location("academy_database_stage73", ROOT / "src" / "database.py")
 db = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(db)

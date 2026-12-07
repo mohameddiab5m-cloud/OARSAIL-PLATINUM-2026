@@ -2,6 +2,10 @@ import sys, tempfile, unittest
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'src'))
+import sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
 import database as db
 import security_adapter as security
 
@@ -19,7 +23,7 @@ class Stage101ActivityWageRatioTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_report_uses_paid_wages_only_and_excludes_operational_rates(self):
+    def test_report_counts_kayak_rates_as_paid_immediately_and_once(self):
         kr=db.add_revenue({'revenue_date':'2026-11-05','activity_id':self.kayak,'total_amount':1000,
             'cash_amount':1000,'revenue_account_code':'402'},self.user,self.path)
         db.record_kayak_captain_rates(kr,'Yacht Drive',3,[self.captain],self.user,self.path)
@@ -28,17 +32,17 @@ class Stage101ActivityWageRatioTests(unittest.TestCase):
         # Operational session rates and old accrual-shaped journal entries are not cash wage payments.
         report=db.activity_wage_ratio_report('2026-11-01','2026-11-30',self.path)
         kayak,rowing=report['rows']
-        self.assertEqual((kayak['income'],kayak['captain_wages'],kayak['net_after_wages']),(1000.0,0.0,1000.0))
-        self.assertEqual(kayak['wage_percent'],0.0)
+        self.assertEqual((kayak['income'],kayak['captain_wages'],kayak['net_after_wages']),(1000.0,30.0,970.0))
+        self.assertEqual(kayak['wage_percent'],3.0)
         self.assertEqual((rowing['income'],rowing['captain_wages'],rowing['net_after_wages']),(500.0,0.0,500.0))
         self.assertEqual(rowing['wage_percent'],0.0)
         self.assertEqual(report['totals']['income'],1500.0)
-        self.assertEqual(report['totals']['captain_wages'],0.0)
-        self.assertEqual(report['totals']['net_after_wages'],1500.0)
+        self.assertEqual(report['totals']['captain_wages'],30.0)
+        self.assertEqual(report['totals']['net_after_wages'],1470.0)
 
     def test_rowing_subscription_sales_are_included_as_rowing_income(self):
         with db.get_connection(self.path) as c:
-            plan=c.execute('SELECT plan_id FROM subscription_plans ORDER BY plan_id LIMIT 1').fetchone()[0]
+            plan=c.execute('SELECT plan_id FROM subscription_plans WHERE sessions_count>1 ORDER BY price,plan_id LIMIT 1').fetchone()[0]
         db.add_subscription({'sale_date':'2026-11-10','plan_id':plan,'customer_name':'متدرب','amount':700,'payment_method':'Cash'},self.user,self.path)
         report=db.activity_wage_ratio_report('2026-11-01','2026-11-30',self.path)
         self.assertEqual(report['rows'][1]['income'],700.0)

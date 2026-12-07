@@ -13,15 +13,16 @@ class Stage151CaptainWageBalanceTests(unittest.TestCase):
         self.assertNotIn('"remaining_amount"',block)
         self.assertIn('("كشف الأجور المصروفة نقدًا",self.show_captain_wage_balances)',block)
 
-    def test_report_separates_daily_kayak_and_monthly_rowing(self):
-        start=APP.index("def show_captain_wage_balances(self):")
-        end=APP.index("def add_captain_payment(self):",start)
+    def test_period_report_combines_kayak_and_rowing_with_captain_statistics(self):
+        start=APP.index("def show_captain_wage_balances(self, initial_start=None, initial_end=None):")
+        end=APP.index("def add_rowing_monthly_captain_payment",start)
         block=APP[start:end]
-        self.assertIn("KAYAK_DAILY",block)
-        self.assertIn("ROWING_MONTHLY",block)
-        self.assertIn("captain_payments",block)
-        self.assertIn("المبلغ المصروف نقدًا",block)
-        self.assertNotIn("remaining",block)
+        self.assertIn("db.captain_wage_period_summary(d1,d2)",block)
+        self.assertIn("إحصاء كل كابتن خلال الفترة",block)
+        self.assertIn("الكاياك",block)
+        self.assertIn("التجديف",block)
+        self.assertIn("إجمالي النشاطين",block)
+        self.assertIn("طباعة إحصاء الكباتن",block)
 
     def test_captain_payments_remain_cash_only(self):
         start=APP.index("def add_captain_payment(self):")

@@ -363,6 +363,321 @@ class ClosingConnection(sqlite3.Connection):
         return False
 
 
+def register_archived_document(data, user_id=None, path=DB_PATH):
+    """Register an electronic document and its searchable metadata."""
+    name=str(data.get("document_name") or "").strip()
+    dtype=str(data.get("document_type") or "").strip()
+    file_path=str(data.get("file_path") or "").strip()
+    if not name or not dtype or not file_path:
+        raise ValueError("اسم المستند ونوعه والملف الإلكتروني بيانات إلزامية.")
+    with get_connection(path) as c:
+        cur=c.execute("""INSERT INTO archived_documents
+          (document_code,document_name,document_type,issuing_party,document_date,expiry_date,department,
+           linked_type,linked_id,keywords,notes,file_path,original_file_path,mime_type,page_count,created_by)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+          (data.get("document_code"),name,dtype,data.get("issuing_party"),data.get("document_date"),
+           data.get("expiry_date"),data.get("department"),data.get("linked_type"),data.get("linked_id"),
+           data.get("keywords"),data.get("notes"),file_path,data.get("original_file_path"),
+           data.get("mime_type"),int(data.get("page_count") or 1),user_id))
+        document_id=int(cur.lastrowid)
+        qc_cols={r[1] for r in c.execute("PRAGMA table_info(document_quality_control)")}
+        if qc_cols:
+            source=Path(data.get("original_file_path") or file_path)
+            digest=None
+            size=None
+            try:
+                digest=hashlib.sha256(source.read_bytes()).hexdigest()
+                size=source.stat().st_size
+            except OSError:
+                pass
+            c.execute("""INSERT OR IGNORE INTO document_quality_control
+              (document_id,source_filename,source_sha256,source_size_bytes,category_code,program_location,
+               source_kind,quality_status,quality_notes)
+              VALUES(?,?,?,?,?,?,?,'PENDING_REVIEW',?)""",
+              (document_id,source.name,digest,size,data.get("category_code") or "OTHER",
+               data.get("program_location") or "الأرشيف العام","USER_UPLOAD",
+               "مستند جديد؛ يلزم مراجعة وضوح الصفحات واكتمال البيانات والارتباط قبل الاعتماد."))
+            c.execute("""INSERT INTO document_review_history
+              (document_id,old_status,new_status,review_notes,reviewer_id)
+              VALUES(?,NULL,'PENDING_REVIEW',?,?)""",
+              (document_id,"تسجيل أولي؛ المستند لم يعتمد بعد.",user_id))
+            if data.get("category_code") or data.get("program_location"):
+                module_map={"ASSETS":"fixed_assets","INVENTORY":"fixed_assets","FINANCIAL_REPORTS":"reports",
+                            "GOVERNANCE":"settings","SHAREHOLDERS":"settings","CONTRACTS_SITES":"settings","TENDERS":"settings"}
+                c.execute("""INSERT OR IGNORE INTO archived_document_links
+                  (document_id,module_code,entity_type,entity_id,relation_label,notes,created_by)
+                  VALUES(?,?,?,?,?,?,?)""",
+                  (document_id,module_map.get(data.get("category_code"),"settings"),
+                   data.get("category_code"),None,data.get("program_location") or "الأرشيف العام",
+                   "ربط تصنيفي أولي؛ يراجع مدير النظام دقة الارتباط.",user_id))
+        return document_id
+
+def search_archived_documents(term="", document_type=None, path=DB_PATH):
+    term=f"%{str(term or '').strip()}%"
+    with get_connection(path) as c:
+        rows=c.execute("""SELECT * FROM archived_documents WHERE is_archived=0
+          AND (?='%%' OR document_name LIKE ? OR document_code LIKE ? OR issuing_party LIKE ? OR keywords LIKE ? OR notes LIKE ?)
+          AND (? IS NULL OR document_type=?) ORDER BY document_date DESC,document_id DESC""",
+          (term,term,term,term,term,term,document_type,document_type)).fetchall()
+        return [dict(r) for r in rows]
+
+def archive_document(document_id, reason, user_id=None, path=DB_PATH):
+    reason=str(reason or "").strip()
+    if not reason: raise ValueError("اكتب سبب الأرشفة/الإلغاء.")
+    with get_connection(path) as c:
+        cur=c.execute("UPDATE archived_documents SET is_archived=1,archived_at=CURRENT_TIMESTAMP,archive_reason=? WHERE document_id=? AND is_archived=0",(reason,int(document_id)))
+        if not cur.rowcount: raise ValueError("المستند غير موجود أو مؤرشف بالفعل.")
+
+def _seed_reference_document_archive(c):
+    """Copy supplied source documents into the user's archive and register QC metadata once."""
+    bundle_root=Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent))
+    source_dir=bundle_root/"docs"/"source_archive"
+    manifest_path=bundle_root/"docs"/"source_archive_manifest.json"
+    if not manifest_path.is_file():
+        return
+    try:
+        manifest=json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError,ValueError):
+        return
+    target_dir=USER_DATA_HOME/"ARCHIVE"/"SOURCE_DOCUMENTS"
+    target_dir.mkdir(parents=True,exist_ok=True)
+    for item in manifest:
+        filename=str(item.get("source_filename") or "").strip()
+        source=source_dir/filename
+        if not filename or not source.is_file():
+            continue
+        code=str(item.get("document_code") or "").strip()
+        if not code:
+            continue
+        existing=c.execute("SELECT document_id FROM archived_documents WHERE document_code=?",(code,)).fetchone()
+        if existing:
+            continue
+        digest=hashlib.sha256(source.read_bytes()).hexdigest()
+        destination=target_dir/filename
+        if not destination.exists():
+            shutil.copy2(source,destination)
+        mime=(__import__("mimetypes").guess_type(filename)[0] or "application/octet-stream")
+        original_path=str(destination)
+        derived_from=item.get("derived_from")
+        original_row=None
+        if derived_from:
+            original_row=c.execute("SELECT document_id,file_path FROM archived_documents WHERE document_code=?",(derived_from,)).fetchone()
+            if original_row:
+                original_path=str(original_row["file_path"])
+        cur=c.execute("""INSERT INTO archived_documents
+          (document_code,document_name,document_type,issuing_party,document_date,department,
+           keywords,notes,file_path,original_file_path,mime_type,page_count,created_by)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,NULL)""",
+          (code,item.get("document_name") or filename,item.get("document_type") or "مستند",
+           item.get("issuing_party"),item.get("document_date"),item.get("category_code"),
+           " ".join([str(item.get("category_code") or ""),str(item.get("program_location") or ""),filename]),
+           item.get("quality_notes"),str(destination),original_path,mime,int(item.get("page_count") or 1)))
+        document_id=int(cur.lastrowid)
+        c.execute("""INSERT INTO document_quality_control
+          (document_id,source_filename,source_sha256,source_size_bytes,category_code,program_location,
+           source_kind,quality_status,quality_notes)
+          VALUES(?,?,?,?,?,?,? ,?,?)""",
+          (document_id,filename,digest,destination.stat().st_size,item.get("category_code") or "OTHER",
+           item.get("program_location") or "الأرشيف العام",item.get("source_kind") or "SUPPLIED_SOURCE",
+           item.get("quality_status") or "PENDING_REVIEW",item.get("quality_notes") or "يلزم فحص المصدر قبل الاعتماد."))
+        c.execute("""INSERT INTO document_review_history
+          (document_id,old_status,new_status,review_notes,reviewer_id)
+          VALUES(?,NULL,?,?,NULL)""",
+          (document_id,item.get("quality_status") or "PENDING_REVIEW","إدخال أولي من المستند المرسل؛ لم يتم اعتماده نهائياً."))
+        module_map={
+          "ASSETS":"fixed_assets","INVENTORY":"fixed_assets","COMPANY_LEGAL":"settings",
+          "GOVERNANCE":"settings","SHAREHOLDERS":"settings","CONTRACTS_SITES":"settings",
+          "TENDERS":"settings","FINANCIAL_REPORTS":"reports","SOFTWARE_QA":"settings",
+          "SOURCE_SUPPORT":"settings"
+        }
+        module=module_map.get(item.get("category_code"),"settings")
+        c.execute("""INSERT OR IGNORE INTO archived_document_links
+          (document_id,module_code,entity_type,entity_id,relation_label,notes)
+          VALUES(?,?,?,?,?,?)""",
+          (document_id,module,item.get("category_code"),None,
+           item.get("program_location") or "الأرشيف العام",
+           "ربط تصنيفي مبدئي؛ يلزم اختيار السجل التفصيلي عند وجود رقم أصل/عقد/مساهم."))
+        if original_row:
+            c.execute("""INSERT OR IGNORE INTO archived_document_links
+              (document_id,module_code,entity_type,entity_id,relation_label,notes)
+              VALUES(?,?,?,?,?,?)""",
+              (document_id,module,"DERIVED_FROM",int(original_row["document_id"]),
+               "نسخة محسنة مشتقة من المستند الأصلي","الأصل محفوظ دون تعديل؛ هذه نسخة عرض محسنة فقط."))
+
+
+def _seed_corporate_governance_records(c):
+    """Import the supplied company/shareholder/board attendance facts once, without treating attendance as a legal appointment."""
+    bundle_root=Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent))
+    seed_path=bundle_root/"docs"/"corporate_governance_seed.json"
+    if not seed_path.is_file():
+        return
+    try:
+        seed=json.loads(seed_path.read_text(encoding="utf-8"))
+    except (OSError,ValueError):
+        return
+    c.executescript("""
+      CREATE TABLE IF NOT EXISTS company_legal_profile(
+        profile_id INTEGER PRIMARY KEY CHECK(profile_id=1),
+        company_name TEXT NOT NULL, legal_form TEXT, governing_law TEXT,
+        commercial_register TEXT, authorized_capital REAL, issued_capital REAL,
+        paid_capital REAL, source_document_code TEXT, source_date TEXT,
+        verification_status TEXT NOT NULL DEFAULT 'PENDING_VERIFICATION',
+        notes TEXT, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE IF NOT EXISTS board_position_history(
+        board_history_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_key TEXT NOT NULL UNIQUE, full_name TEXT NOT NULL,
+        position_title TEXT NOT NULL, position_code TEXT NOT NULL,
+        source_attendance_date TEXT, effective_from TEXT, effective_to TEXT,
+        decision_date TEXT, decision_document_code TEXT,
+        source_document_code TEXT, verification_status TEXT NOT NULL DEFAULT 'PENDING_VERIFICATION',
+        notes TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS ix_board_position_history_name
+        ON board_position_history(full_name,source_attendance_date);
+      CREATE INDEX IF NOT EXISTS ix_board_position_history_dates
+        ON board_position_history(effective_from,effective_to);
+    """)
+    shareholder_cols={r[1] for r in c.execute("PRAGMA table_info(academy_shareholders)")}
+    for col,definition in {
+      "source_key":"TEXT", "source_document_code":"TEXT", "source_date":"TEXT",
+      "source_status":"TEXT NOT NULL DEFAULT 'PENDING_RECONCILIATION'"
+    }.items():
+      if col not in shareholder_cols:
+        c.execute(f"ALTER TABLE academy_shareholders ADD COLUMN {col} {definition}")
+    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_academy_shareholders_source_key ON academy_shareholders(source_key) WHERE source_key IS NOT NULL")
+    company=seed.get("company") or {}
+    c.execute("""INSERT INTO company_legal_profile
+      (profile_id,company_name,legal_form,governing_law,commercial_register,authorized_capital,
+       issued_capital,paid_capital,source_document_code,source_date,verification_status,notes)
+      VALUES(1,?,?,?,?,?,?,?,?,?,'PENDING_VERIFICATION',?)
+      ON CONFLICT(profile_id) DO NOTHING""",
+      (company.get("name") or "شركة أكوا لودو للرياضة Aqua Ludo",company.get("legal_form"),
+       company.get("law"),company.get("commercial_register"),company.get("authorized_capital"),
+       company.get("issued_capital"),company.get("paid_capital"),"SRC-CORP-SHAREHOLDER-DATA",
+       seed.get("source_date"),"بيانات مستخرجة من المستندات المرسلة؛ يلزم التحقق من آخر سجل تجاري وعقد تأسيس ساري. لا تنشئ هذه البيانات قيد رأس مال."))
+    source_date=str(seed.get("source_date") or "2026-07-18")
+    shareholder_doc="SRC-SHAREHOLDERS-20260718-ORIG"
+    for item in seed.get("shareholders",[]):
+      row_no=int(item.get("row_no") or 0)
+      source_key=f"SHAREHOLDER-ATTENDANCE-{source_date}-{row_no:03d}"
+      name=str(item.get("full_name") or "").strip()
+      if not name: continue
+      c.execute("""INSERT OR IGNORE INTO academy_shareholders
+        (full_name,member_type,share_count,share_value,joined_date,is_active,notes,source_key,source_document_code,source_date,source_status)
+        VALUES(?,'مستثمر',?,0,NULL,1,?,?,?,?,?)""",
+        (name,int(item.get("share_count") or 0),
+         "مستورد من كشف حضور المساهمين؛ سعر السهم غير محدد بالمستند. لا يمثل هذا الاستيراد إثباتاً للملكية الحالية أو قيداً مالياً.",
+         source_key,shareholder_doc,source_date,"PENDING_RECONCILIATION"))
+    board_doc="SRC-BOARD-20260718-ORIG"
+    for item in seed.get("board_attendance",[]):
+      row_no=int(item.get("row_no") or 0)
+      name=str(item.get("full_name") or "").strip()
+      title=str(item.get("position_as_stated") or "عضو مجلس إدارة").strip()
+      if not name: continue
+      positions=[]
+      if "رئيس مجلس الإدارة" in title:
+        positions.append(("CHAIRPERSON","رئيس مجلس الإدارة"))
+      if "عضو منتدب" in title:
+        positions.append(("MANAGING_DIRECTOR","العضو المنتدب"))
+      if not positions:
+        positions.append(("BOARD_MEMBER",title or "عضو مجلس إدارة"))
+      for code,position_title in positions:
+        source_key=f"BOARD-ATTENDANCE-{source_date}-{row_no:03d}-{code}"
+        c.execute("""INSERT OR IGNORE INTO board_position_history
+          (source_key,full_name,position_title,position_code,source_attendance_date,
+           effective_from,effective_to,decision_date,decision_document_code,source_document_code,
+           verification_status,notes)
+          VALUES(?,?,?,?,?,NULL,NULL,NULL,NULL,?,'PENDING_VERIFICATION',?)""",
+          (source_key,name,position_title,code,source_date,board_doc,
+           "صفة واردة في كشف حضور بتاريخ 18/07/2026 فقط؛ لا تعتبر تاريخ بداية تعيين أو دليلاً على استمرار المنصب. يلزم قرار تشكيل/تعيين لإثبات تاريخ السريان."))
+    # Link governance source documents to the imported master records without forcing name matching.
+    doc_rows={r[0]:r[1] for r in c.execute("SELECT document_code,document_id FROM archived_documents WHERE document_code IN (?,?,?)",
+      (shareholder_doc,board_doc,"SRC-CORP-SHAREHOLDER-DATA")).fetchall()}
+    for row in c.execute("SELECT shareholder_id,source_key FROM academy_shareholders WHERE source_key IS NOT NULL").fetchall():
+      doc_id=doc_rows.get(shareholder_doc)
+      if doc_id:
+        c.execute("INSERT OR IGNORE INTO archived_document_links(document_id,module_code,entity_type,entity_id,relation_label,notes) VALUES(?,?,?,?,?,?)",
+          (doc_id,"settings","SHAREHOLDER",int(row[0]),"كشف حضور المساهمين – سجل مساهم مستورد","ربط بمصدر الكشف؛ يلزم مطابقة الاسم والملكية الحالية قبل الاعتماد."))
+    for row in c.execute("SELECT board_history_id,source_key FROM board_position_history").fetchall():
+      doc_id=doc_rows.get(board_doc)
+      if doc_id:
+        c.execute("INSERT OR IGNORE INTO archived_document_links(document_id,module_code,entity_type,entity_id,relation_label,notes) VALUES(?,?,?,?,?,?)",
+          (doc_id,"settings","BOARD_POSITION_HISTORY",int(row[0]),"كشف حضور المجلس – سجل صفة واردة","كشف حضور تاريخي؛ لا يثبت قرار التعيين أو استمرار المنصب."))
+    if doc_rows.get("SRC-CORP-SHAREHOLDER-DATA"):
+      c.execute("INSERT OR IGNORE INTO archived_document_links(document_id,module_code,entity_type,entity_id,relation_label,notes) VALUES(?,?,?,?,?,?)",
+        (doc_rows["SRC-CORP-SHAREHOLDER-DATA"],"settings","COMPANY_PROFILE",1,"بيانات الشركة والمساهمين – مصدر منظم","نسخة منظمة مشتقة؛ المرجع الأصلي هو المستندات الرسمية المرفقة."))
+
+
+def list_document_quality_register(term="", category=None, status=None, path=DB_PATH):
+    term=f"%{str(term or '').strip()}%"
+    with get_connection(path) as c:
+        rows=c.execute("""SELECT d.*,q.source_filename,q.source_sha256,q.category_code,
+          q.program_location,q.source_kind,q.quality_status,q.quality_notes,q.reviewed_at
+          FROM archived_documents d JOIN document_quality_control q USING(document_id)
+          WHERE d.is_archived=0
+            AND (?='%%' OR d.document_name LIKE ? OR d.document_code LIKE ? OR
+                 q.source_filename LIKE ? OR d.issuing_party LIKE ? OR d.keywords LIKE ? OR q.quality_notes LIKE ?)
+            AND (? IS NULL OR q.category_code=?)
+            AND (? IS NULL OR q.quality_status=?)
+          ORDER BY q.category_code,d.document_date DESC,d.document_id""",
+          (term,term,term,term,term,term,term,category,category,status,status)).fetchall()
+        return [dict(r) for r in rows]
+
+
+def update_document_quality_status(document_id, new_status, review_notes, user_id=None, path=DB_PATH):
+    allowed={"PENDING_REVIEW","PENDING_VERIFICATION","PENDING_RECONCILIATION","DRAFT_REVIEW",
+             "DERIVED_REVIEW","NEEDS_INFO","APPROVED","REJECTED","MISSING_FILE","HASH_MISMATCH"}
+    status=str(new_status or "").strip().upper()
+    notes=str(review_notes or "").strip()
+    if status not in allowed:
+        raise ValueError("حالة مراجعة المستند غير صحيحة.")
+    if not notes:
+        raise ValueError("اكتب نتيجة المراجعة أو سبب تغيير الحالة.")
+    with get_connection(path) as c:
+        row=c.execute("SELECT quality_status FROM document_quality_control WHERE document_id=?",(int(document_id),)).fetchone()
+        if not row:
+            raise ValueError("سجل ضبط الجودة غير موجود.")
+        old=row[0]
+        c.execute("""UPDATE document_quality_control SET quality_status=?,quality_notes=?,
+          reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP WHERE document_id=?""",
+          (status,notes,user_id,int(document_id)))
+        c.execute("""INSERT INTO document_review_history
+          (document_id,old_status,new_status,review_notes,reviewer_id)
+          VALUES(?,?,?,?,?)""",(int(document_id),old,status,notes,user_id))
+        audit(c,user_id,"DOCUMENT_QC_STATUS", "archived_documents",int(document_id),
+              f"{old} -> {status}: {notes}")
+
+
+def link_archived_document(document_id, module_code, relation_label, entity_type=None,
+                           entity_id=None, notes="", user_id=None, path=DB_PATH):
+    module=str(module_code or "").strip()
+    label=str(relation_label or "").strip()
+    if not module or not label:
+        raise ValueError("وحدة البرنامج واسم علاقة المستند مطلوبان.")
+    with get_connection(path) as c:
+        c.execute("""INSERT OR IGNORE INTO archived_document_links
+          (document_id,module_code,entity_type,entity_id,relation_label,notes,created_by)
+          VALUES(?,?,?,?,?,?,?)""",
+          (int(document_id),module,entity_type,entity_id,label,str(notes or "").strip(),user_id))
+
+
+def verify_archived_document_integrity(document_id, path=DB_PATH):
+    with get_connection(path) as c:
+        row=c.execute("""SELECT d.file_path,q.source_sha256 FROM archived_documents d
+          JOIN document_quality_control q USING(document_id) WHERE d.document_id=?""",
+          (int(document_id),)).fetchone()
+        if not row:
+            raise ValueError("المستند غير موجود.")
+        target=Path(row[0])
+        if not target.is_file():
+            return {"ok":False,"status":"MISSING_FILE","message":"الملف غير موجود في الأرشيف."}
+        digest=hashlib.sha256(target.read_bytes()).hexdigest()
+        if row[1] and digest!=row[1]:
+            return {"ok":False,"status":"HASH_MISMATCH","message":"بصمة الملف لا تطابق النسخة المسجلة."}
+        return {"ok":True,"status":"OK","message":"الملف موجود وبصمته سليمة."}
+
+
 def get_connection(path=DB_PATH):
     con=sqlite3.connect(path, factory=ClosingConnection)
     con.row_factory=sqlite3.Row
@@ -383,6 +698,123 @@ def initialize(path=DB_PATH):
         _install_seed_database()
     with get_connection(path) as c:
         c.executescript(SCHEMA)
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS equipment_incidents (
+          incident_id INTEGER PRIMARY KEY AUTOINCREMENT,
+          incident_date TEXT NOT NULL, party_name TEXT NOT NULL, party_type TEXT NOT NULL DEFAULT 'CUSTOMER',
+          activity_name TEXT, incident_type TEXT NOT NULL, item_type TEXT NOT NULL,
+          asset_id INTEGER REFERENCES fixed_assets(asset_id), equipment_id INTEGER REFERENCES equipment_inventory(equipment_id),
+          item_name TEXT NOT NULL, quantity REAL NOT NULL DEFAULT 1 CHECK(quantity>0),
+          unit_cost REAL, carrying_value REAL, compensation_due REAL NOT NULL DEFAULT 0 CHECK(compensation_due>=0),
+          compensation_received REAL NOT NULL DEFAULT 0 CHECK(compensation_received>=0),
+          receipt_date TEXT, receipt_method TEXT, description TEXT NOT NULL,
+          accounting_status TEXT NOT NULL DEFAULT 'PENDING_REVIEW',
+          approval_status TEXT NOT NULL DEFAULT 'DRAFT', notes TEXT, created_by INTEGER REFERENCES users(user_id),
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS ix_equipment_incidents_date ON equipment_incidents(incident_date);
+        CREATE INDEX IF NOT EXISTS ix_equipment_incidents_item ON equipment_incidents(asset_id,equipment_id);
+        CREATE INDEX IF NOT EXISTS ix_equipment_incidents_party ON equipment_incidents(party_name);
+        CREATE TABLE IF NOT EXISTS archived_documents (
+          document_id INTEGER PRIMARY KEY AUTOINCREMENT,
+          document_code TEXT UNIQUE, document_name TEXT NOT NULL, document_type TEXT NOT NULL,
+          issuing_party TEXT, document_date TEXT, expiry_date TEXT, department TEXT,
+          linked_type TEXT, linked_id INTEGER, keywords TEXT, notes TEXT,
+          file_path TEXT NOT NULL, original_file_path TEXT, mime_type TEXT,
+          page_count INTEGER NOT NULL DEFAULT 1, created_by INTEGER REFERENCES users(user_id),
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, is_archived INTEGER NOT NULL DEFAULT 0,
+          archived_at TEXT, archive_reason TEXT
+        );
+        CREATE INDEX IF NOT EXISTS ix_archived_documents_date ON archived_documents(document_date);
+        CREATE INDEX IF NOT EXISTS ix_archived_documents_type ON archived_documents(document_type);
+        CREATE INDEX IF NOT EXISTS ix_archived_documents_link ON archived_documents(linked_type,linked_id);
+        CREATE TABLE IF NOT EXISTS document_quality_control (
+          document_id INTEGER PRIMARY KEY REFERENCES archived_documents(document_id),
+          source_filename TEXT NOT NULL,
+          source_sha256 TEXT,
+          source_size_bytes INTEGER,
+          category_code TEXT NOT NULL DEFAULT 'OTHER',
+          program_location TEXT NOT NULL DEFAULT 'الأرشيف العام',
+          source_kind TEXT NOT NULL DEFAULT 'USER_UPLOAD',
+          quality_status TEXT NOT NULL DEFAULT 'PENDING_REVIEW'
+            CHECK(quality_status IN ('PENDING_REVIEW','PENDING_VERIFICATION','PENDING_RECONCILIATION',
+              'DRAFT_REVIEW','DERIVED_REVIEW','NEEDS_INFO','APPROVED','REJECTED','MISSING_FILE','HASH_MISMATCH')),
+          quality_notes TEXT,
+          reviewed_by INTEGER REFERENCES users(user_id),
+          reviewed_at TEXT,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS ix_document_qc_category ON document_quality_control(category_code,quality_status);
+        CREATE TABLE IF NOT EXISTS document_review_history (
+          review_id INTEGER PRIMARY KEY AUTOINCREMENT,
+          document_id INTEGER NOT NULL REFERENCES archived_documents(document_id),
+          old_status TEXT, new_status TEXT NOT NULL, review_notes TEXT,
+          reviewer_id INTEGER REFERENCES users(user_id),
+          reviewed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS ix_document_review_history_doc
+          ON document_review_history(document_id,reviewed_at);
+        CREATE TRIGGER IF NOT EXISTS trg_document_review_history_no_update
+          BEFORE UPDATE ON document_review_history
+          BEGIN SELECT RAISE(ABORT,'Document review history is append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS trg_document_review_history_no_delete
+          BEFORE DELETE ON document_review_history
+          BEGIN SELECT RAISE(ABORT,'Document review history cannot be deleted'); END;
+        CREATE TABLE IF NOT EXISTS archived_document_links (
+          link_id INTEGER PRIMARY KEY AUTOINCREMENT,
+          document_id INTEGER NOT NULL REFERENCES archived_documents(document_id),
+          module_code TEXT NOT NULL,
+          entity_type TEXT,
+          entity_id INTEGER,
+          relation_label TEXT NOT NULL,
+          notes TEXT,
+          created_by INTEGER REFERENCES users(user_id),
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE(document_id,module_code,entity_type,entity_id,relation_label)
+        );
+        """)
+        if Path(path) == DB_PATH:
+            _seed_reference_document_archive(c)
+        # Stage399: system ledger accounts remain available to posting but are
+        # hidden from the administrator's manually maintained account directory.
+        account_columns={row[1] for row in c.execute("PRAGMA table_info(accounts)")}
+        if "system_managed" not in account_columns:
+            c.execute("ALTER TABLE accounts ADD COLUMN system_managed INTEGER NOT NULL DEFAULT 0")
+        system_codes=[str(row[0]) for row in DEFAULT_ACCOUNTS]
+        system_codes += ["208","411","412","5105","5106","5107","5300","6210","6211"]
+        c.executemany("UPDATE accounts SET system_managed=1 WHERE account_code=?",
+                      [(code,) for code in sorted(set(system_codes))])
+
+        # Stage398: financial-source cancellation is soft-only. Keep source rows,
+        # original journal headers/lines and operational children for audit history.
+        for table in ("revenues", "expenses"):
+            existing={r[1] for r in c.execute(f"PRAGMA table_info({table})")}
+            for col,definition in {
+                "is_cancelled":"INTEGER NOT NULL DEFAULT 0 CHECK(is_cancelled IN (0,1))",
+                "cancelled_at":"TEXT", "cancellation_reason":"TEXT",
+                "cancelled_by":"INTEGER REFERENCES users(user_id)"
+            }.items():
+                if col not in existing:
+                    c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {definition}")
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS subscription_sale_cancellations (
+          cancellation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+          sale_id INTEGER NOT NULL UNIQUE REFERENCES subscription_sales(sale_id),
+          cancellation_date TEXT NOT NULL, reason TEXT NOT NULL,
+          original_journal_ids TEXT NOT NULL DEFAULT '[]',
+          created_by INTEGER REFERENCES users(user_id), created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+        """)
+        # Stage385: immutable source cancellation register; created for every database at startup.
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS financial_source_cancellations (
+          cancellation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+          source_type TEXT NOT NULL, source_id INTEGER NOT NULL,
+          reversal_date TEXT NOT NULL, reason TEXT NOT NULL,
+          reversal_journals TEXT NOT NULL, created_by INTEGER REFERENCES users(user_id),
+          created_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(source_type,source_id));
+        CREATE INDEX IF NOT EXISTS ix_financial_source_cancellations_source
+          ON financial_source_cancellations(source_type,source_id);
+        """)
         # Stage334: canonical captain identities with spelling aliases; history remains intact.
         c.executescript("""
         CREATE TABLE IF NOT EXISTS captain_aliases(
@@ -472,7 +904,7 @@ def initialize(path=DB_PATH):
         );
         CREATE INDEX IF NOT EXISTS ix_treasury_vouchers_date ON treasury_vouchers(voucher_date,voucher_type);
         """)
-        c.execute("INSERT OR IGNORE INTO accounts(account_code,account_name,account_type) VALUES('208','مستحقات العاملين والموظفين','LIABILITY')")
+        c.execute("INSERT OR IGNORE INTO accounts(account_code,account_name,account_type,system_managed) VALUES('208','مستحقات العاملين والموظفين','LIABILITY',1)")
         # Stage308: link advances to staff IDs and preserve a separately auditable
         # final-settlement workflow. Existing historical advances remain untouched.
         advance_cols={r[1] for r in c.execute("PRAGMA table_info(staff_advances)")}
@@ -570,8 +1002,8 @@ def initialize(path=DB_PATH):
                 c.execute(f"ALTER TABLE transport_allowance_details ADD COLUMN {col} {definition}")
         # Expense accounts for transport/road fees; INSERT OR IGNORE preserves any
         # existing account name or balance if the account is already present.
-        c.execute("INSERT OR IGNORE INTO accounts(account_code,account_name,account_type) VALUES('5107','بدل انتقالات ومواصلات','EXPENSE')")
-        c.execute("INSERT OR IGNORE INTO accounts(account_code,account_name,account_type) VALUES('5300','رسوم طرق وانتقالات عمل','EXPENSE')")
+        c.execute("INSERT OR IGNORE INTO accounts(account_code,account_name,account_type,system_managed) VALUES('5107','بدل انتقالات ومواصلات','EXPENSE',1)")
+        c.execute("INSERT OR IGNORE INTO accounts(account_code,account_name,account_type,system_managed) VALUES('5300','رسوم طرق وانتقالات عمل','EXPENSE',1)")
         # Stage 232: optional accompanying rowing captain; additive, preserving all historic sessions.
         rowing_cols={r[1] for r in c.execute("PRAGMA table_info(rowing_sessions)")}
         if "assistant_captain_id" not in rowing_cols:
@@ -689,6 +1121,26 @@ def initialize(path=DB_PATH):
           created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
         CREATE INDEX IF NOT EXISTS ix_kayak_owner_payments_settlement ON kayak_owner_payments(settlement_id,payment_date);
+        CREATE TABLE IF NOT EXISTS academy_shareholders(
+          shareholder_id INTEGER PRIMARY KEY AUTOINCREMENT,
+          full_name TEXT NOT NULL,
+          member_type TEXT NOT NULL DEFAULT 'مستثمر' CHECK(member_type IN ('عضو مجلس إدارة','مستثمر','شريك')),
+          phone TEXT, email TEXT, address TEXT,
+          share_count INTEGER NOT NULL DEFAULT 0 CHECK(share_count>=0),
+          share_value REAL NOT NULL DEFAULT 0 CHECK(share_value>=0),
+          joined_date TEXT,
+          is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1)),
+          notes TEXT, created_by INTEGER REFERENCES users(user_id),
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS ix_academy_shareholders_active ON academy_shareholders(is_active,full_name);
+        CREATE TABLE IF NOT EXISTS shareholder_transfers(transfer_id INTEGER PRIMARY KEY AUTOINCREMENT, transfer_date TEXT NOT NULL, from_shareholder_id INTEGER NOT NULL REFERENCES academy_shareholders(shareholder_id), to_shareholder_id INTEGER NOT NULL REFERENCES academy_shareholders(shareholder_id), share_count INTEGER NOT NULL CHECK(share_count>0), price_per_share REAL NOT NULL DEFAULT 0 CHECK(price_per_share>=0), total_value REAL NOT NULL DEFAULT 0 CHECK(total_value>=0), document_no TEXT, notes TEXT, created_by INTEGER REFERENCES users(user_id), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, CHECK(from_shareholder_id<>to_shareholder_id));
+        CREATE INDEX IF NOT EXISTS ix_shareholder_transfers_date ON shareholder_transfers(transfer_date,transfer_id);
+        CREATE TABLE IF NOT EXISTS capital_movements(movement_id INTEGER PRIMARY KEY AUTOINCREMENT, shareholder_id INTEGER NOT NULL REFERENCES academy_shareholders(shareholder_id), movement_type TEXT NOT NULL CHECK(movement_type IN ('CONTRIBUTION','WITHDRAWAL')), movement_date TEXT NOT NULL, amount REAL NOT NULL CHECK(amount>0), payment_method TEXT NOT NULL DEFAULT 'نقدي', reference_no TEXT, document_no TEXT, approval_status TEXT NOT NULL DEFAULT 'PENDING' CHECK(approval_status IN ('PENDING','APPROVED','REJECTED')), notes TEXT, created_by INTEGER REFERENCES users(user_id), approved_by INTEGER REFERENCES users(user_id), approved_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        CREATE INDEX IF NOT EXISTS ix_capital_movements_date ON capital_movements(movement_date,shareholder_id);
+        CREATE TABLE IF NOT EXISTS board_meetings(meeting_id INTEGER PRIMARY KEY AUTOINCREMENT, meeting_no TEXT NOT NULL UNIQUE, meeting_date TEXT NOT NULL, meeting_time TEXT, location TEXT, meeting_type TEXT NOT NULL DEFAULT 'عادي', chairperson TEXT, attendees TEXT NOT NULL DEFAULT '', agenda TEXT NOT NULL DEFAULT '', resolutions TEXT NOT NULL DEFAULT '', responsible_person TEXT, due_date TEXT, status TEXT NOT NULL DEFAULT 'مفتوح' CHECK(status IN ('مفتوح','قيد التنفيذ','منفذ','مؤجل','ملغي')), notes TEXT, created_by INTEGER REFERENCES users(user_id), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        CREATE INDEX IF NOT EXISTS ix_board_meetings_date ON board_meetings(meeting_date,meeting_no);
         """)
         settlement_cols={r[1] for r in c.execute("PRAGMA table_info(kayak_owner_settlements)")}
         for col, definition in (
@@ -773,7 +1225,10 @@ def initialize(path=DB_PATH):
         for col,definition in {
             'waffarha_commission_amount':'REAL NOT NULL DEFAULT 0',
             'waffarha_receivable_amount':'REAL NOT NULL DEFAULT 0',
-            'operation_date':'TEXT'
+            'operation_date':'TEXT',
+            'calculation_type':"TEXT NOT NULL DEFAULT 'DIRECT'",
+            'quantity':'REAL NOT NULL DEFAULT 1',
+            'unit_price':'REAL NOT NULL DEFAULT 0'
         }.items():
             if col not in revenue_cols:
                 c.execute(f'ALTER TABLE revenues ADD COLUMN {col} {definition}')
@@ -783,7 +1238,7 @@ def initialize(path=DB_PATH):
             if col not in revenue_cols:
                 c.execute(f'ALTER TABLE revenues ADD COLUMN {col} {definition}')
         c.execute('UPDATE revenues SET gross_amount=total_amount WHERE gross_amount=0')
-        c.execute("INSERT OR IGNORE INTO accounts(account_code,account_name,account_type) VALUES('412','خصومات مسموح بها للعملاء','CONTRA_REVENUE')")
+        c.execute("INSERT OR IGNORE INTO accounts(account_code,account_name,account_type,system_managed) VALUES('412','خصومات مسموح بها للعملاء','CONTRA_REVENUE',1)")
         # Historical records keep their original receivable value; commission applies only to new entries.
         c.execute('UPDATE revenues SET waffarha_receivable_amount=waffarha_amount WHERE waffarha_receivable_amount=0 AND waffarha_amount>0 AND waffarha_commission_amount=0')
         # Stage 73: suppliers and institutional platform receivables. Additive migration only.
@@ -859,6 +1314,11 @@ def initialize(path=DB_PATH):
         captain_payment_columns = {row[1] for row in c.execute("PRAGMA table_info(captain_payments)")}
         if "payment_account_code" not in captain_payment_columns:
             c.execute("ALTER TABLE captain_payments ADD COLUMN payment_account_code TEXT NOT NULL DEFAULT '101' REFERENCES accounts(account_code)")
+        # Stage391: distinguish the month whose rowing wages are being settled
+        # from the actual cash payment date. Legacy rows retain their payment month.
+        if "payroll_period" not in captain_payment_columns:
+            c.execute("ALTER TABLE captain_payments ADD COLUMN payroll_period TEXT")
+        c.execute("UPDATE captain_payments SET payroll_period=substr(payment_date,1,7) WHERE wage_type='ROWING_MONTHLY' AND (payroll_period IS NULL OR TRIM(payroll_period)='')")
         # Stage 57: enrich advance reservations and keep historical records intact.
         reservation_columns={row[1] for row in c.execute("PRAGMA table_info(reservations)")}
         reservation_migrations={
@@ -972,10 +1432,16 @@ def initialize(path=DB_PATH):
             if column not in kayak_assignment_columns:
                 c.execute(f"ALTER TABLE kayak_operation_captains ADD COLUMN {column} {definition}")
                 kayak_assignment_columns.add(column)
+        # Stage403: optional national ID for personnel, suppliers and governance contacts.
+        # Additive migration only; existing records remain valid and unchanged.
+        for table in ("captains", "staff_members", "suppliers", "academy_shareholders"):
+            existing_columns = {row[1] for row in c.execute(f'PRAGMA table_info("{table}")')}
+            if "national_id" not in existing_columns:
+                c.execute(f'ALTER TABLE "{table}" ADD COLUMN national_id TEXT')
         import security_adapter
         security_adapter.initialize(c)
         for code,name,typ in DEFAULT_ACCOUNTS:
-            c.execute("INSERT OR IGNORE INTO accounts(account_code,account_name,account_type) VALUES(?,?,?)",(code,name,typ))
+            c.execute("INSERT OR IGNORE INTO accounts(account_code,account_name,account_type,system_managed) VALUES(?,?,?,1)",(code,name,typ))
         for name,code in DEFAULT_ACTIVITIES:
             c.execute("INSERT OR IGNORE INTO activities(activity_name,revenue_account_code) VALUES(?,?)",(name,code))
         for plan in DEFAULT_PLANS:
@@ -1217,7 +1683,7 @@ def initialize(path=DB_PATH):
             account_code="14990000"; suffix=0
             while c.execute("SELECT 1 FROM accounts WHERE account_code=?",(account_code,)).fetchone():
                 suffix+=1; account_code=str(14990000+suffix)
-            c.execute("INSERT INTO accounts(account_code,account_name,account_type,parent_code) VALUES(?,?,?,?)",
+            c.execute("INSERT INTO accounts(account_code,account_name,account_type,parent_code,system_managed) VALUES(?,?,? ,?,1)",
                       (account_code,"حساب شركة بوردز – Boards and Boats","LIABILITY","207"))
             pa=c.execute("INSERT INTO party_accounts(party_type,party_id,party_name,account_code) VALUES('OTHER',NULL,?,?)",
                          ("بوردز – Boards and Boats",account_code))
@@ -1230,7 +1696,55 @@ def initialize(path=DB_PATH):
                 if not c.execute("SELECT 1 FROM kayak_fleet_boats WHERE boat_code=?",(code,)).fetchone():
                     c.execute("INSERT INTO kayak_fleet_boats(boat_code,boat_name,owner_id,notes) VALUES(?,?,?,?)",
                               (code,f"{name} {n:02d}",owner_id,"اسم مؤقت؛ استبدله بالاسم الفعلي من نموذج أصحاب الكاياك"))
+        # Stage369: physical boat/equipment exit permissions and return minutes.
+        # This is a custody/operational register; it intentionally creates no GL entry.
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS asset_exit_permits(
+          permit_id INTEGER PRIMARY KEY AUTOINCREMENT,
+          permit_no TEXT NOT NULL UNIQUE,
+          exit_date TEXT NOT NULL, exit_time TEXT NOT NULL,
+          receiving_entity TEXT NOT NULL, receiver_name TEXT NOT NULL,
+          national_id TEXT, contact_phone TEXT, job_title TEXT,
+          purpose TEXT NOT NULL, destination TEXT, usage_duration TEXT,
+          status TEXT NOT NULL DEFAULT 'OUT' CHECK(status IN ('OUT','RETURNED','CANCELLED')),
+          return_date TEXT, return_time TEXT, return_received_by TEXT,
+          return_receiver_name TEXT, return_condition_summary TEXT,
+          notes TEXT, created_by INTEGER REFERENCES users(user_id),
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS ix_asset_exit_date ON asset_exit_permits(exit_date,status);
+        CREATE TABLE IF NOT EXISTS asset_exit_items(
+          item_id INTEGER PRIMARY KEY AUTOINCREMENT,
+          permit_id INTEGER NOT NULL REFERENCES asset_exit_permits(permit_id) ON DELETE CASCADE,
+          item_type TEXT NOT NULL DEFAULT 'OTHER' CHECK(item_type IN ('BOAT','EQUIPMENT','OTHER')),
+          asset_ref_id INTEGER,
+          item_description TEXT NOT NULL,
+          quantity REAL NOT NULL CHECK(quantity>0),
+          specifications TEXT, condition_at_exit TEXT NOT NULL,
+          condition_at_return TEXT, notes TEXT
+        );
+        CREATE INDEX IF NOT EXISTS ix_asset_exit_items_permit ON asset_exit_items(permit_id,item_id);
+        """)
         _initialize_advanced_reports_schema(c)
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS subscription_classification_adjustments(
+          adjustment_id INTEGER PRIMARY KEY AUTOINCREMENT,
+          sale_id INTEGER NOT NULL UNIQUE REFERENCES subscription_sales(sale_id),
+          original_journal_id INTEGER NOT NULL REFERENCES journal_entries(journal_id),
+          adjustment_journal_id INTEGER UNIQUE REFERENCES journal_entries(journal_id),
+          amount REAL NOT NULL CHECK(amount>0),
+          status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','POSTED','NOT_REQUIRED')) ,
+          notes TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS ix_subscription_classification_status
+          ON subscription_classification_adjustments(status,sale_id);
+        """)
+        # One-session products are single-session income, not monthly subscriptions.
+        # Reclassify prior posted sales with a balanced adjustment entry; closed periods
+        # remain pending and are never silently modified. This is idempotent.
+        _reclassify_single_session_subscription_journals(c)
+        if Path(path) == DB_PATH:
+            _seed_corporate_governance_records(c)
 
 def audit(c,user_id,action,obj_type=None,obj_id=None,details=""):
     c.execute("INSERT INTO audit_log(user_id,action,object_type,object_id,details) VALUES(?,?,?,?,?)",
@@ -1260,6 +1774,44 @@ def post_journal(c,jdate,ttype,ref_id,description,lines,user_id=None):
         c.execute("INSERT INTO journal_lines(journal_id,account_code,debit,credit) VALUES(?,?,?,?)",(jid,code,float(d),float(cr)))
     return jid
 
+
+def update_original_journal_in_transaction(c, journal_id, journal_date, description, lines, user_id=None):
+    """Update one posted journal in place; preserve its journal_id and audit the change."""
+    day=str(journal_date)
+    try:
+        parsed=date.fromisoformat(day)
+    except (TypeError,ValueError):
+        raise ValueError("تاريخ القيد غير صحيح؛ استخدم YYYY-MM-DD.")
+    if parsed.isoformat()!=day or day<ACCOUNTING_START_DATE:
+        raise ValueError(f"تاريخ القيد يجب ألا يسبق بداية النظام {ACCOUNTING_START_DATE}.")
+    if c.execute("SELECT 1 FROM accounting_periods WHERE status='CLOSED' AND date_from<=? AND date_to>=? LIMIT 1",(day,day)).fetchone():
+        raise ValueError("لا يمكن تعديل قيد داخل فترة محاسبية مغلقة.")
+    normalized=[]
+    for code,debit,credit in lines:
+        d=round(float(debit),2); cr=round(float(credit),2)
+        if d<0 or cr<0 or (d>0 and cr>0):
+            raise ValueError("سطر القيد غير صحيح.")
+        if not c.execute("SELECT 1 FROM accounts WHERE account_code=? AND is_active=1",(str(code),)).fetchone():
+            raise ValueError(f"الحساب {code} غير موجود أو غير نشط.")
+        normalized.append((str(code),d,cr))
+    debit=round(sum(x[1] for x in normalized),2); credit=round(sum(x[2] for x in normalized),2)
+    if len(normalized)<2 or debit<=0 or abs(debit-credit)>0.009:
+        raise ValueError("القيد المعدل غير متوازن أو غير مكتمل.")
+    original=c.execute("SELECT * FROM journal_entries WHERE journal_id=?",(int(journal_id),)).fetchone()
+    if not original or not int(original["is_posted"]):
+        raise ValueError("القيد الأصلي غير موجود أو غير مرحّل.")
+    if original["transaction_type"]=="REVERSAL":
+        raise ValueError("لا يمكن تعديل قيد عكسي؛ يجب تحديد القيد الأصلي.")
+    if c.execute("SELECT 1 FROM accounting_periods WHERE status='CLOSED' AND date_from<=? AND date_to>=? LIMIT 1",(str(original["journal_date"]),str(original["journal_date"]))).fetchone():
+        raise ValueError("لا يمكن تعديل القيد الأصلي لأنه يقع داخل فترة محاسبية مغلقة.")
+    old_lines=[dict(r) for r in c.execute("SELECT account_code,debit,credit FROM journal_lines WHERE journal_id=? ORDER BY line_id",(int(journal_id),))]
+    c.execute("UPDATE journal_entries SET journal_date=?,description=? WHERE journal_id=?",(day,str(description),int(journal_id)))
+    c.execute("DELETE FROM journal_lines WHERE journal_id=?",(int(journal_id),))
+    for code,d,cr in normalized:
+        c.execute("INSERT INTO journal_lines(journal_id,account_code,debit,credit) VALUES(?,?,?,?)",(int(journal_id),code,d,cr))
+    audit(c,user_id,"UPDATE_ORIGINAL_JOURNAL","journal_entries",int(journal_id),
+          f"date {original['journal_date']} -> {day}; old_lines={old_lines}; new_lines={normalized}")
+    return int(journal_id)
 
 
 # Stage 35: audited correction framework. Only explicitly supported fields can be changed.
@@ -1373,6 +1925,12 @@ def edit_record(table, record_id, changes, user_id, reason="", path=DB_PATH):
         if not row: raise ValueError("السجل المطلوب غير موجود.")
         if table in {'revenues','expenses'} and c.execute("SELECT 1 FROM source_financial_corrections WHERE source_type=? AND source_id=?",('REVENUE' if table=='revenues' else 'EXPENSE',int(record_id))).fetchone():
             raise ValueError("هذا السجل خضع لتصحيح مالي مرتبط بالقيود؛ يلزم إجراء مراجعة قبل أي تعديل إضافي.")
+        # Never rewrite a posted journal date through the generic CRUD editor.
+        # Financial source dates must go through a reversal-and-repost workflow.
+        journal_linked_tables={"revenues","expenses","subscription_sales","captain_payments","rowing_sessions"}
+        financial_date_fields={"revenue_date","expense_date","sale_date","payment_date","session_date"}
+        if table in journal_linked_tables and financial_date_fields.intersection(changes):
+            raise ValueError("لا يجوز تعديل تاريخ عملية مالية مرتبطة بقيد مرحّل من شاشة التعديل العامة؛ استخدم مسار التصحيح المحاسبي بقيد عكسي وإعادة ترحيل.")
         before={k:row[k] for k in changes}
         assignments=", ".join(f"{k}=?" for k in changes)
         key={'captain_payments':'payment_id','subscription_sales':'sale_id','rowing_sessions':'rowing_session_id','operation_permits':'permit_id','equipment_inventory':'equipment_id','subscription_attendance':'attendance_id'}.get(table,table[:-1]+'_id')
@@ -1400,52 +1958,28 @@ def edit_record(table, record_id, changes, user_id, reason="", path=DB_PATH):
         return {"before":before,"after":changes}
 
 def reverse_journal_entry(original_journal_id, reversal_date, reason, user_id, path=DB_PATH):
-    """Create an immutable, balanced reversing entry; never edits the original journal."""
-    if not reason or not str(reason).strip():
-        raise ValueError("سبب عكس القيد مطلوب.")
-    try:
-        reversal_day = date.fromisoformat(reversal_date)
-    except (TypeError, ValueError):
-        raise ValueError("تاريخ العكس غير صحيح؛ استخدم YYYY-MM-DD.")
-    if reversal_date < ACCOUNTING_START_DATE:
-        raise ValueError(f"تاريخ العكس لا يسبق بداية النظام {ACCOUNTING_START_DATE}.")
+    """Legacy API name: cancel the original journal in place; never create a reversal entry."""
+    if not reason or not str(reason).strip(): raise ValueError("سبب إلغاء القيد مطلوب.")
+    try: day=date.fromisoformat(str(reversal_date)).isoformat()
+    except (TypeError,ValueError): raise ValueError("تاريخ الإلغاء غير صحيح؛ استخدم YYYY-MM-DD.")
     with get_connection(path) as c:
         c.execute("BEGIN IMMEDIATE")
-        original = c.execute("SELECT * FROM journal_entries WHERE journal_id=?", (int(original_journal_id),)).fetchone()
-        if not original:
-            raise ValueError("القيد الأصلي غير موجود.")
-        if not original["is_posted"]:
-            raise ValueError("لا يمكن عكس قيد غير مرحّل.")
-        if original["transaction_type"] == "REVERSAL":
-            raise ValueError("لا يمكن عكس قيد عكسي؛ راجع القيد الأصلي المرتبط به.")
-        if reversal_date < original["journal_date"]:
-            raise ValueError("تاريخ العكس لا يجوز أن يسبق تاريخ القيد الأصلي.")
-        if c.execute("SELECT 1 FROM journal_corrections WHERE original_journal_id=?", (int(original_journal_id),)).fetchone():
-            raise ValueError("سبق عكس هذا القيد؛ لا يمكن إنشاء عكس مكرر.")
-        period = c.execute("SELECT status FROM accounting_periods WHERE date_from<=? AND date_to>=? ORDER BY date_from DESC LIMIT 1",
-                           (reversal_date, reversal_date)).fetchone()
-        if period and period["status"] == "CLOSED":
-            raise ValueError("تاريخ العكس يقع داخل فترة محاسبية مغلقة.")
-        lines = c.execute("SELECT account_code,debit,credit FROM journal_lines WHERE journal_id=? ORDER BY line_id",
-                          (int(original_journal_id),)).fetchall()
-        if len(lines) < 2:
-            raise ValueError("لا يمكن عكس قيد بلا سطرين محاسبيين على الأقل.")
-        debit = round(sum(float(x["debit"]) for x in lines), 2)
-        credit = round(sum(float(x["credit"]) for x in lines), 2)
-        if debit <= 0 or abs(debit-credit) > 0.009:
-            raise ValueError("القيد الأصلي غير متوازن؛ يجب معالجة سلامته أولاً.")
-        reversed_lines = [(x["account_code"], float(x["credit"]), float(x["debit"])) for x in lines]
-        reversal_id = post_journal(c, reversal_date, "REVERSAL", int(original_journal_id),
-                                   f"عكس القيد رقم {original_journal_id}: {str(reason).strip()}",
-                                   reversed_lines, user_id)
-        cur = c.execute("INSERT INTO journal_corrections(original_journal_id,reversal_journal_id,correction_reason,created_by) VALUES(?,?,?,?)",
-                        (int(original_journal_id), reversal_id, str(reason).strip(), user_id))
-        correction_id = cur.lastrowid
-        audit(c, user_id, "REVERSE_JOURNAL", "journal_entries", int(original_journal_id),
-              f"reversal_journal_id={reversal_id}; correction_id={correction_id}; date={reversal_date}; reason={str(reason).strip()}")
-        return {"correction_id": correction_id, "original_journal_id": int(original_journal_id),
-                "reversal_journal_id": reversal_id, "reversal_date": reversal_date,
-                "amount": debit, "reason": str(reason).strip()}
+        c.execute("CREATE TABLE IF NOT EXISTS journal_cancellations (cancellation_id INTEGER PRIMARY KEY AUTOINCREMENT, original_journal_id INTEGER NOT NULL UNIQUE REFERENCES journal_entries(journal_id), cancellation_date TEXT NOT NULL, reason TEXT NOT NULL, created_by INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+        original=c.execute("SELECT * FROM journal_entries WHERE journal_id=?",(int(original_journal_id),)).fetchone()
+        if not original: raise ValueError("القيد الأصلي غير موجود.")
+        if not int(original['is_posted']): raise ValueError("القيد الأصلي غير نشط بالفعل.")
+        if original['transaction_type']=='REVERSAL': raise ValueError("لا يمكن إلغاء قيد عكسي تاريخي؛ راجع القيد الأصلي.")
+        if day<str(original['journal_date']): raise ValueError("تاريخ الإلغاء لا يجوز أن يسبق تاريخ القيد الأصلي.")
+        for check_day in (day,str(original['journal_date'])):
+            period=c.execute("SELECT status FROM accounting_periods WHERE date_from<=? AND date_to>=? ORDER BY date_from DESC LIMIT 1",(check_day,check_day)).fetchone()
+            if period and period['status']=='CLOSED': raise ValueError("لا يمكن الإلغاء داخل فترة محاسبية مغلقة.")
+        lines=c.execute("SELECT account_code,debit,credit FROM journal_lines WHERE journal_id=? ORDER BY line_id",(int(original_journal_id),)).fetchall()
+        debit=round(sum(float(x['debit']) for x in lines),2); credit=round(sum(float(x['credit']) for x in lines),2)
+        if len(lines)<2 or debit<=0 or abs(debit-credit)>0.009: raise ValueError("القيد الأصلي غير متوازن أو غير مكتمل.")
+        cur=c.execute("INSERT INTO journal_cancellations(original_journal_id,cancellation_date,reason,created_by) VALUES(?,?,?,?)",(int(original_journal_id),day,str(reason).strip(),user_id))
+        c.execute("UPDATE journal_entries SET is_posted=0 WHERE journal_id=?",(int(original_journal_id),))
+        audit(c,user_id,"CANCEL_ORIGINAL_JOURNAL","journal_entries",int(original_journal_id),f"cancellation_id={cur.lastrowid}; date={day}; reason={reason}; no_reversal=true")
+        return {"cancellation_id":int(cur.lastrowid),"original_journal_id":int(original_journal_id),"reversal_journal_id":None,"amount":debit,"cancellation_date":day,"reason":str(reason).strip()}
 
 
 def journal_correction_history(original_journal_id=None, path=DB_PATH):
@@ -1684,7 +2218,7 @@ def customer_activity_history(customer_id, path=DB_PATH):
 def update_contact_profile(kind, record_id, data, user_id, path=DB_PATH):
     """Update customer/captain contact details and consent with an audit trail."""
     config={"customers":("customer_id",("customer_name","phone","email","notes","whatsapp_opt_in")),
-            "captains":("captain_id",("captain_name","phone","email","whatsapp_opt_in"))}
+            "captains":("captain_id",("captain_name","phone","email","national_id","whatsapp_opt_in"))}
     if kind not in config: raise ValueError("نوع الملف غير مدعوم.")
     pk, allowed=config[kind]
     changes={k:data[k] for k in allowed if k in data}
@@ -1708,8 +2242,8 @@ def update_master_record(kind, record_id, data, user_id=None, path=DB_PATH):
     """Safely edit non-financial master data with allow-listed fields and audit trail."""
     configs = {
         "boats": ("boat_id", {"boat_code", "boat_name", "boat_type", "participant_capacity", "status", "notes"}),
-        "suppliers": ("supplier_id", {"supplier_name", "phone", "email", "tax_number", "address", "notes"}),
-        "captains": ("captain_id", {"captain_name", "phone", "email", "whatsapp_opt_in"}),
+        "suppliers": ("supplier_id", {"supplier_name", "phone", "email", "national_id", "tax_number", "address", "notes"}),
+        "captains": ("captain_id", {"captain_name", "phone", "email", "national_id", "whatsapp_opt_in"}),
     }
     if kind not in configs:
         raise ValueError("نوع السجل غير مدعوم للتعديل.")
@@ -1871,7 +2405,13 @@ def record_reservation_deposit(data, user_id, path=DB_PATH):
         return did
 
 def get_day_close_readiness(day, path=DB_PATH):
-    """Check kayak rate registration and same-day cash payouts. Rowing rates are operational only."""
+    """Check only missing kayak operation-rate assignments.
+
+    Kayak daily rates are paid immediately when each operation is completed.
+    A separate captain_payments voucher is an accounting/documentation record,
+    not a condition for the wage to be considered paid. Multiple operations and
+    multiple cash vouchers for one captain on one day are therefore valid.
+    """
     try:
         day_value = datetime.strptime(str(day), "%Y-%m-%d").date()
     except (TypeError, ValueError):
@@ -1879,58 +2419,29 @@ def get_day_close_readiness(day, path=DB_PATH):
     day_text = day_value.isoformat()
     with get_connection(path) as c:
         kayak = c.execute("""SELECT r.revenue_id,r.revenue_date,r.customer_name,r.description,r.total_amount
-          FROM revenues r JOIN activities a USING(activity_id) WHERE r.revenue_date=? AND UPPER(a.activity_name)='KAYAKING'
-          AND NOT EXISTS(SELECT 1 FROM kayak_operation_captains k WHERE k.revenue_id=r.revenue_id) ORDER BY r.revenue_id""", (day_text,)).fetchall()
-        # Rowing session rates are operational records only. Captain wages are
-        # recognized once, when the actual monthly cash payment is recorded.
-        rowing = []
-        missing_payments = c.execute("""SELECT cp.captain_id,cp.captain_name,
-              ROUND(SUM(k.rate),2) accrued_amount,
-              ROUND(COALESCE((SELECT SUM(p.amount) FROM captain_payments p
-                WHERE p.captain_id=cp.captain_id AND p.wage_type='KAYAK_DAILY'
-                  AND p.payment_date=? AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id)),0),2) paid_amount,
-              (SELECT COUNT(*) FROM captain_payments p
-                WHERE p.captain_id=cp.captain_id AND p.wage_type='KAYAK_DAILY'
-                  AND p.payment_date=? AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id)) payment_count,
-              (SELECT COUNT(*) FROM captain_payments p
-                WHERE p.captain_id=cp.captain_id AND p.wage_type='KAYAK_DAILY'
-                  AND p.payment_date=? AND p.payment_account_code<>'101' AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id)) non_cash_payment_count
-            FROM kayak_operation_captains k
-            JOIN revenues r ON r.revenue_id=k.revenue_id
-            JOIN captains cp ON cp.captain_id=k.captain_id
-            WHERE r.revenue_date=?
-            GROUP BY cp.captain_id,cp.captain_name
-            HAVING ABS(SUM(k.rate)-COALESCE((SELECT SUM(p.amount) FROM captain_payments p
-                WHERE p.captain_id=cp.captain_id AND p.wage_type='KAYAK_DAILY'
-                  AND p.payment_date=? AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id)),0))>0.009
-               OR (SELECT COUNT(*) FROM captain_payments p
-                WHERE p.captain_id=cp.captain_id AND p.wage_type='KAYAK_DAILY'
-                  AND p.payment_date=? AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id))<>1
-               OR (SELECT COUNT(*) FROM captain_payments p
-                WHERE p.captain_id=cp.captain_id AND p.wage_type='KAYAK_DAILY'
-                  AND p.payment_date=? AND p.payment_account_code<>'101' AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id))>0
-            ORDER BY cp.captain_name""", (day_text, day_text, day_text, day_text, day_text, day_text, day_text)).fetchall()
-        missing_payments = [dict(x) for x in missing_payments]
-        return {
-            "ready": not kayak and not rowing and not missing_payments,
-            "missing_kayak_rates": [dict(x) for x in kayak],
-            "missing_kayak_payments": missing_payments,
-            "missing_rowing_wages": [dict(x) for x in rowing],
-        }
+          FROM revenues r JOIN activities a USING(activity_id)
+          WHERE date(COALESCE(r.operation_date,r.revenue_date))=date(?)
+            AND UPPER(a.activity_name)='KAYAKING'
+            AND NOT EXISTS(SELECT 1 FROM kayak_operation_captains k WHERE k.revenue_id=r.revenue_id)
+          ORDER BY r.revenue_id""", (day_text,)).fetchall()
+    return {
+        "ready": not kayak,
+        "missing_kayak_rates": [dict(x) for x in kayak],
+        # Always empty by policy: kayak operations are paid at the time of the ride.
+        "missing_kayak_payments": [],
+        "missing_rowing_wages": [],
+        "kayak_wage_policy": "PAID_IMMEDIATELY_PER_OPERATION",
+    }
 
 
 def assert_day_close_ready(day, path=DB_PATH):
     result = get_day_close_readiness(day, path)
     if not result["ready"]:
         kayak_ids = ", ".join(str(x["revenue_id"]) for x in result["missing_kayak_rates"]) or "لا يوجد"
-        pending = ", ".join(
-            f"{x['captain_name']}: مستحق {x['accrued_amount']:.2f} / مصروف {x['paid_amount']:.2f} / عدد سندات الصرف {x['payment_count']}"
-            for x in result["missing_kayak_payments"]
-        ) or "لا يوجد"
         raise ValueError(
-            f"لا يمكن إغلاق اليوم قبل استكمال أجور الكباتن. "
-            f"عمليات كاياك بلا ريت: {kayak_ids}؛ "
-            f"أجور كاياك غير مصروفة نقدًا بالكامل في نفس اليوم: {pending}"
+            f"لا يمكن إغلاق اليوم قبل تسجيل ريت كل عملية كاياك. "
+            f"عمليات كاياك بلا ريت: {kayak_ids}. "
+            f"أجور الكاياك مدفوعة فور التشغيل ولا يوجد رصيد مستحق أو شرط سند صرف منفصل."
         )
     return True
 
@@ -2049,24 +2560,21 @@ def _stage47_check_date(c, value, label):
         raise ValueError(f"{label} يقع داخل فترة محاسبية مغلقة.")
 
 def _stage47_reverse_in_transaction(c, journal_id, reversal_date, reason, user_id):
-    original=c.execute("SELECT * FROM journal_entries WHERE journal_id=?",(journal_id,)).fetchone()
-    if not original or not original['is_posted'] or original['transaction_type']=='REVERSAL':
-        raise ValueError(f"القيد المرتبط رقم {journal_id} غير صالح للعكس.")
-    if reversal_date < original['journal_date']:
-        raise ValueError(f"تاريخ عكس القيد {journal_id} لا يجوز أن يسبق تاريخ القيد الأصلي.")
-    if c.execute("SELECT 1 FROM journal_corrections WHERE original_journal_id=?",(journal_id,)).fetchone():
-        raise ValueError(f"القيد رقم {journal_id} سبق عكسه.")
-    lines=c.execute("SELECT account_code,debit,credit FROM journal_lines WHERE journal_id=? ORDER BY line_id",(journal_id,)).fetchall()
-    debit=round(sum(float(x['debit']) for x in lines),2)
-    credit=round(sum(float(x['credit']) for x in lines),2)
-    if len(lines)<2 or debit<=0 or abs(debit-credit)>0.009:
-        raise ValueError(f"القيد رقم {journal_id} غير متوازن أو ناقص.")
-    reversal=post_journal(c,reversal_date,'REVERSAL',journal_id,
-        f"عكس القيد رقم {journal_id}: {reason}",
-        [(x['account_code'],float(x['credit']),float(x['debit'])) for x in lines],user_id)
-    c.execute("INSERT INTO journal_corrections(original_journal_id,reversal_journal_id,correction_reason,created_by) VALUES(?,?,?,?)",
-              (journal_id,reversal,reason,user_id))
-    return reversal
+    """Compatibility helper: deactivate the original journal, never post an opposite entry."""
+    if not str(reason or '').strip(): raise ValueError("سبب إلغاء القيد مطلوب.")
+    day=date.fromisoformat(str(reversal_date)).isoformat()
+    row=c.execute("SELECT journal_date,is_posted,transaction_type FROM journal_entries WHERE journal_id=?",(int(journal_id),)).fetchone()
+    if not row or not int(row['is_posted']): raise ValueError("القيد الأصلي غير موجود أو غير نشط.")
+    if row['transaction_type']=='REVERSAL': raise ValueError("لا يمكن إلغاء قيد عكسي تاريخي.")
+    for check_day in (day,str(row['journal_date'])):
+        period=c.execute("SELECT 1 FROM accounting_periods WHERE status='CLOSED' AND date_from<=? AND date_to>=? LIMIT 1",(check_day,check_day)).fetchone()
+        if period: raise ValueError("لا يمكن الإلغاء داخل فترة محاسبية مغلقة.")
+    c.execute("CREATE TABLE IF NOT EXISTS journal_cancellations (cancellation_id INTEGER PRIMARY KEY AUTOINCREMENT, original_journal_id INTEGER NOT NULL UNIQUE REFERENCES journal_entries(journal_id), cancellation_date TEXT NOT NULL, reason TEXT NOT NULL, created_by INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+    cur=c.execute("INSERT INTO journal_cancellations(original_journal_id,cancellation_date,reason,created_by) VALUES(?,?,?,?)",(int(journal_id),day,str(reason).strip(),user_id))
+    c.execute("UPDATE journal_entries SET is_posted=0 WHERE journal_id=?",(int(journal_id),))
+    audit(c,user_id,"CANCEL_ORIGINAL_JOURNAL","journal_entries",int(journal_id),f"cancellation_id={cur.lastrowid}; no_reversal=true; reason={reason}")
+    return int(cur.lastrowid)
+
 
 def correct_source_financial_record(source_type, source_id, changes, correction_date, reason, user_id, path=DB_PATH):
     """Atomic source + journal correction for REVENUE and non-captain EXPENSE records."""
@@ -2102,6 +2610,17 @@ def correct_source_financial_record(source_type, source_id, changes, correction_
         _stage47_check_date(c,str(correction_date),'تاريخ التصحيح')
         row=c.execute(f'SELECT * FROM {table} WHERE {pk}=?',(int(source_id),)).fetchone()
         if not row: raise ValueError('سجل العملية الأصلي غير موجود.')
+        if source_type=='REVENUE':
+            dependent_fields={'total_amount','gross_amount','discount_amount','cash_amount','bank_amount','vodafone_amount','waffarha_amount','revenue_account_code'}
+            if dependent_fields.intersection(changes):
+                active_collections=c.execute("""SELECT COUNT(*) FROM waffarha_collections wc
+                    WHERE wc.revenue_id=? AND NOT EXISTS (SELECT 1 FROM financial_source_cancellations x
+                    WHERE x.source_type='WAFFARHA_COLLECTION' AND x.source_id=wc.collection_id)""",(int(source_id),)).fetchone()[0]
+                active_refunds=c.execute("""SELECT COUNT(*) FROM refunds rf WHERE rf.source_type='REVENUE' AND rf.source_id=?
+                    AND NOT EXISTS (SELECT 1 FROM financial_source_cancellations x
+                    WHERE x.source_type='REFUND' AND x.source_id=rf.refund_id)""",(int(source_id),)).fetchone()[0]
+                if active_collections or active_refunds:
+                    raise ValueError('لا يمكن تغيير مبالغ أو وسائل سداد الإيراد قبل عكس التحصيلات والمردودات التابعة له. عالج العمليات التابعة أولاً ثم أعد التصحيح.')
         if source_type=='EXPENSE' and c.execute('SELECT 1 FROM captain_payments WHERE expense_id=?',(int(source_id),)).fetchone():
             raise ValueError('هذا المصروف مرتبط بأجر كابتن؛ لا تستخدم تصحيح المصروفات العادي.')
         if c.execute('SELECT 1 FROM source_financial_corrections WHERE source_type=? AND source_id=?',(source_type,int(source_id))).fetchone():
@@ -2167,17 +2686,14 @@ def correct_source_financial_record(source_type, source_id, changes, correction_
         linked=c.execute(f"SELECT journal_id FROM journal_entries WHERE reference_id=? AND transaction_type IN ({marks}) AND is_posted=1 ORDER BY journal_id",
                          (int(source_id),*journal_types)).fetchall()
         if not linked: raise ValueError('لم يتم العثور على قيد مرحّل مرتبط بالمصدر؛ أوقفنا التصحيح للمراجعة.')
-        # Correct the existing posted journal entries IN PLACE. A correction must
-        # never create reversal/replacement journal rows for the same source.
-        assignments=','.join(f'{k}=?' for k in changes)
-        c.execute(f'UPDATE {table} SET {assignments} WHERE {pk}=?',tuple(changes.values())+(int(source_id),))
-        updated_journal_ids=[]
+        # Approved policy: update every original journal in place; never reverse or repost.
+        reversal_journal_ids=[]
+        replacement_journal_ids=[]
+        replacement_specs=[]
         for linked_row in linked:
             journal_id=int(linked_row['journal_id'])
             journal=c.execute('SELECT transaction_type FROM journal_entries WHERE journal_id=?',(journal_id,)).fetchone()
             jtype=str(journal['transaction_type'])
-            # Rebuild the lines under the SAME journal_id so the original
-            # journal number remains stable and no duplicate posting is created.
             if source_type=='REVENUE' and jtype=='REVENUE':
                 collected=splits['cash_amount']+splits['bank_amount']+splits['vodafone_amount']
                 lines=[]
@@ -2185,13 +2701,13 @@ def correct_source_financial_record(source_type, source_id, changes, correction_
                     if splits[key]: lines.append((code,splits[key],0))
                 if discount: lines.append(('412',discount,0))
                 if collected or discount: lines.append((account,0,collected+discount))
-                description=new.get('description') or 'إيراد'
+                description=new.get('description') or 'إيراد بعد التصحيح'
             elif source_type=='REVENUE' and jtype=='WAFFARHA_RECEIVABLE':
                 amount_waffarha=splits['waffarha_amount']
                 commission=round(amount_waffarha*0.10,2)
                 receivable=round(amount_waffarha-commission,2)
                 lines=[('203',receivable,0),('6201',commission,0),('209',0,amount_waffarha)] if amount_waffarha else []
-                description='إثبات مستحق وافرها بعد خصم عمولة 10%'
+                description='إثبات مستحق وافرها بعد خصم عمولة 10% بعد التصحيح'
                 c.execute('UPDATE revenues SET waffarha_commission_amount=?,waffarha_receivable_amount=? WHERE revenue_id=?',
                           (commission,receivable,int(source_id)))
             elif source_type=='EXPENSE' and jtype=='EXPENSE':
@@ -2202,32 +2718,39 @@ def correct_source_financial_record(source_type, source_id, changes, correction_
                 if discount and discount_kind=='EARNED': lines.append(('411',0,discount))
                 for key,code in (('cash_amount','101'),('bank_amount','102'),('other_bank_amount','103'),('vodafone_amount','104')):
                     if splits[key]: lines.append((code,0,splits[key]))
-                description=new.get('description') or 'مصروف'
+                description=new.get('description') or 'مصروف بعد التصحيح'
             else:
                 raise ValueError('نوع القيد المرتبط غير متوقع؛ أوقفنا التصحيح دون تغيير البيانات.')
+            if not lines:
+                raise ValueError('لا يمكن إنشاء قيد بديل صفري؛ راجع توزيع المبالغ.')
             debit_total=round(sum(float(x[1]) for x in lines),2)
             credit_total=round(sum(float(x[2]) for x in lines),2)
-            if not lines or abs(debit_total-credit_total)>0.009:
-                raise ValueError(f'القيد الناتج غير متوازن؛ تم إلغاء التصحيح. مدين {debit_total:.2f} ودائن {credit_total:.2f}.')
-            c.execute('UPDATE journal_entries SET journal_date=?, description=? WHERE journal_id=?',
-                      (str(new[date_field]),description,journal_id))
-            c.execute('DELETE FROM journal_lines WHERE journal_id=?',(journal_id,))
-            for code,debit,credit in lines:
-                c.execute('INSERT INTO journal_lines(journal_id,account_code,debit,credit) VALUES(?,?,?,?)',
-                          (journal_id,code,round(float(debit),2),round(float(credit),2)))
-            updated_journal_ids.append(journal_id)
-        # Keep the correction audit trail, but do not record reversal or
-        # replacement journal IDs because neither is created.
+            if abs(debit_total-credit_total)>0.009:
+                raise ValueError(f'القيد البديل غير متوازن. مدين {debit_total:.2f} ودائن {credit_total:.2f}.')
+            replacement_specs.append((journal_id,jtype,description,lines))
+
+        # Validate all source links before writing anything; the enclosing
+        # BEGIN IMMEDIATE transaction rolls back the entire operation on error.
+        for journal_id,_,_,_ in replacement_specs:
+            original=c.execute('SELECT journal_date,is_posted FROM journal_entries WHERE journal_id=?',(journal_id,)).fetchone()
+            if not original or not int(original['is_posted']):
+                raise ValueError(f'القيد الأصلي رقم {journal_id} غير موجود أو غير نشط.')
+
+        assignments=','.join(f'{k}=?' for k in changes)
+        c.execute(f'UPDATE {table} SET {assignments} WHERE {pk}=?',tuple(changes.values())+(int(source_id),))
+        for journal_id,jtype,description,lines in replacement_specs:
+            update_original_journal_in_transaction(c,journal_id,new[date_field],description,lines,user_id)
+
         import json
         c.execute("""INSERT INTO source_financial_corrections(source_type,source_id,correction_date,reason,old_values,new_values,reversal_journal_ids,replacement_journal_ids,created_by)
           VALUES(?,?,?,?,?,?,?,?,?)""",(source_type,int(source_id),str(correction_date),reason,
           json.dumps({k:old[k] for k in changes},ensure_ascii=False,default=str),
           json.dumps({k:new[k] for k in changes},ensure_ascii=False,default=str),
-          json.dumps([]),json.dumps([]),user_id))
+          json.dumps(reversal_journal_ids),json.dumps(replacement_journal_ids),user_id))
         audit(c,user_id,'CORRECT_FINANCIAL_SOURCE_IN_PLACE',table,int(source_id),
-              f'{reason}; تم تحديث أرقام القيود الأصلية دون إنشاء قيود عكس أو بديلة: {updated_journal_ids}')
-        return {'source_type':source_type,'source_id':int(source_id),'updated_journal_ids':updated_journal_ids,
-                'reversal_journal_ids':[],'replacement_journal_ids':[],
+              f'{reason}; updated_original_journals={[x[0] for x in replacement_specs]}')
+        return {'source_type':source_type,'source_id':int(source_id),'updated_journal_ids':[x[0] for x in replacement_specs],
+                'reversal_journal_ids':reversal_journal_ids,'replacement_journal_ids':replacement_journal_ids,
                 'old_values':{k:old[k] for k in changes},'new_values':{k:new[k] for k in changes}}
 
 def source_financial_correction_history(source_type=None, source_id=None, path=DB_PATH):
@@ -2267,6 +2790,85 @@ def set_revenue_item_active(item_id, is_active, user_id=None, path=DB_PATH):
             try: c.execute("INSERT INTO audit_log(user_id,action,entity_type,entity_id,details) VALUES(?,?,?,?,?)",(user_id,"ACTIVATE" if is_active else "DEACTIVATE","revenue_items",int(item_id),"Revenue catalog status changed"))
             except sqlite3.Error: pass
 
+def _rowing_session_price_limits(c):
+    """Return the one-session reference price and cheapest multi-session package."""
+    one=c.execute("SELECT MAX(price) FROM subscription_plans WHERE is_active=1 AND sessions_count=1").fetchone()[0]
+    monthly=c.execute("SELECT MIN(price) FROM subscription_plans WHERE is_active=1 AND sessions_count>1 AND validity_days>=28").fetchone()[0]
+    return (float(one) if one is not None else None, float(monthly) if monthly is not None else None)
+
+
+def _validate_rowing_session_unit_price(c, amount, quantity=1):
+    """Validate arithmetic only; historical/session prices are user-entered facts.
+
+    Do not compare a recorded session price with a subscription plan price:
+    old and exceptional prices must remain recordable exactly as charged.
+    """
+    qty=1.0 if quantity is None or quantity=="" else float(quantity)
+    if qty<=0:
+        raise ValueError("عدد السيشنات أو الأفراد يجب أن يكون أكبر من صفر.")
+    try:
+        gross=float(amount or 0)
+    except (TypeError, ValueError):
+        raise ValueError("قيمة الإيراد يجب أن تكون رقماً صحيحاً.")
+    if gross < 0:
+        raise ValueError("قيمة الإيراد لا يمكن أن تكون سالبة.")
+    return round(gross/qty,2)
+
+
+def _subscription_revenue_classification(plan):
+    """A one-session rowing product is session revenue; multi-session plans are subscriptions."""
+    if int(plan["sessions_count"] or 0)==1:
+        return "ROWING_SESSION", "401", "إيراد سيشن تجديف"
+    return "ROWING_SUBSCRIPTION", "404", "إيراد اشتراك تجديف"
+
+
+def _reclassify_single_session_subscription_journals(c):
+    """History-safe reclassification of old one-session sales from 404 to 401.
+
+    Existing source records and original journal entries are preserved. Closed
+    periods are marked pending until an authorised period correction is possible.
+    """
+    rows=c.execute("""SELECT ss.sale_id,ss.sale_date,ss.amount,je.journal_id
+        FROM subscription_sales ss JOIN subscription_plans sp USING(plan_id)
+        JOIN journal_entries je ON je.transaction_type='SUBSCRIPTION' AND je.reference_id=ss.sale_id AND je.is_posted=1
+        WHERE sp.sessions_count=1
+          AND NOT EXISTS(SELECT 1 FROM subscription_classification_adjustments x WHERE x.sale_id=ss.sale_id)
+        ORDER BY ss.sale_id""").fetchall()
+    for row in rows:
+        sale_id=int(row["sale_id"]); amount=round(float(row["amount"] or 0),2)
+        original=int(row["journal_id"])
+        lines=c.execute("SELECT account_code,debit,credit FROM journal_lines WHERE journal_id=?",(original,)).fetchall()
+        credit_404=round(sum(float(x["credit"] or 0) for x in lines if str(x["account_code"])=="404"),2)
+        credit_401=round(sum(float(x["credit"] or 0) for x in lines if str(x["account_code"])=="401"),2)
+        if credit_401>=amount-0.009 and credit_404<0.01:
+            c.execute("INSERT INTO subscription_classification_adjustments(sale_id,original_journal_id,amount,status,notes) VALUES(?,?,?,'NOT_REQUIRED',?)",
+                      (sale_id,original,amount,"القيد الأصلي مصنف بالفعل كإيراد سيشن 401"))
+            continue
+        if credit_404<amount-0.009:
+            # Do not guess when the historical journal does not match the source sale.
+            c.execute("INSERT INTO subscription_classification_adjustments(sale_id,original_journal_id,amount,status,notes) VALUES(?,?,?,'PENDING',?)",
+                      (sale_id,original,amount,"يلزم فحص القيد الأصلي؛ رصيد 404 لا يطابق قيمة عملية البيع"))
+            continue
+        closed=c.execute("SELECT 1 FROM accounting_periods WHERE status='CLOSED' AND date_from<=? AND date_to>=? LIMIT 1",
+                         (str(row["sale_date"]),str(row["sale_date"]))).fetchone()
+        if closed:
+            c.execute("INSERT INTO subscription_classification_adjustments(sale_id,original_journal_id,amount,status,notes) VALUES(?,?,?,'PENDING',?)",
+                      (sale_id,original,amount,"الفترة مغلقة؛ التصنيف معلق ولا يتم تعديل الفترة المغلقة تلقائياً"))
+            continue
+        jid=post_journal(c,str(row["sale_date"]),"SUBSCRIPTION_SESSION_RECLASS",sale_id,
+                         f"إعادة تصنيف بيع سيشن تجديف واحد رقم {sale_id} من الاشتراكات إلى إيراد السيشن",
+                         [("404",amount,0),("401",0,amount)],None)
+        c.execute("INSERT INTO subscription_classification_adjustments(sale_id,original_journal_id,adjustment_journal_id,amount,status,notes) VALUES(?,?,?,?,'POSTED',?)",
+                  (sale_id,original,jid,amount,"إعادة تصنيف متوازنة؛ إجمالي الإيراد لم يتغير"))
+
+
+def pending_subscription_classification_adjustments(path=DB_PATH):
+    with get_connection(path) as c:
+        return [dict(r) for r in c.execute("""SELECT x.*,ss.sale_date,ss.customer_name,sp.plan_name
+            FROM subscription_classification_adjustments x JOIN subscription_sales ss USING(sale_id)
+            JOIN subscription_plans sp USING(plan_id) WHERE x.status='PENDING' ORDER BY ss.sale_date,x.sale_id""").fetchall()]
+
+
 def add_revenue(data,user_id,path=DB_PATH):
     """Register gross revenue, allowed discount, net receipts and balanced journal."""
     gross=round(float(data.get("total_amount",0) or 0),2)
@@ -2281,8 +2883,14 @@ def add_revenue(data,user_id,path=DB_PATH):
     revenue_date=str(data["revenue_date"])
     with get_connection(path) as c:
         c.execute("BEGIN IMMEDIATE")
-        activity=c.execute("SELECT activity_id,revenue_account_code FROM activities WHERE activity_id=? AND is_active=1",(int(data["activity_id"]),)).fetchone()
+        activity=c.execute("SELECT activity_id,activity_name,revenue_account_code FROM activities WHERE activity_id=? AND is_active=1",(int(data["activity_id"]),)).fetchone()
         if not activity: raise ValueError("النشاط المحدد غير موجود أو غير نشط.")
+        calc_type=str(data.get("calculation_type") or ("ROWING_SESSION" if str(activity["activity_name"]).upper()=="ROWING" else "DIRECT"))
+        quantity=float(data.get("quantity") or 1)
+        unit_price=float(data.get("unit_price") or (gross/quantity if quantity>0 else 0))
+        if str(activity["activity_name"]).upper()=="ROWING" and calc_type.upper() not in {"ROWING_SUBSCRIPTION","SUBSCRIPTION"}:
+            unit_price=_validate_rowing_session_unit_price(c,gross,quantity)
+            calc_type="ROWING_SESSION"
         revenue_account=str(data.get("revenue_account_code") or activity["revenue_account_code"] or "")
         if not revenue_account or not c.execute("SELECT 1 FROM accounts WHERE account_code=?",(revenue_account,)).fetchone():
             raise ValueError("حساب الإيراد غير صحيح.")
@@ -2297,8 +2905,8 @@ def add_revenue(data,user_id,path=DB_PATH):
         ]
         available_columns = {r[1] for r in c.execute("PRAGMA table_info(revenues)")}
         # Store quantity and unit price when the active database schema supports them.
-        for column, value in (("calculation_type", str(data.get("calculation_type") or "DIRECT")),
-                              ("quantity", data.get("quantity")), ("unit_price", data.get("unit_price"))):
+        for column, value in (("calculation_type", calc_type),
+                              ("quantity", quantity), ("unit_price", unit_price)):
             if column in available_columns:
                 revenue_values.append((column, value))
         insert_columns = [name for name, _ in revenue_values if name in available_columns]
@@ -2413,16 +3021,18 @@ def cancel_treasury_voucher(voucher_id, cancellation_date, reason, user_id, path
         original_date=row["voucher_date"]; journal_id=int(row["journal_id"])
     if str(cancellation_date)<original_date:
         raise ValueError("تاريخ الإلغاء لا يجوز أن يسبق تاريخ السند الأصلي.")
-    reversal=reverse_journal_entry(journal_id,str(cancellation_date),f"إلغاء السند {row['voucher_no']}: {reason}",user_id,path)
     with get_connection(path) as c:
         c.execute("BEGIN IMMEDIATE")
+        original=c.execute("SELECT journal_date,is_posted FROM journal_entries WHERE journal_id=?",(journal_id,)).fetchone()
+        if not original or not int(original['is_posted']): raise ValueError("القيد الأصلي غير موجود أو غير نشط.")
+        if c.execute("SELECT 1 FROM accounting_periods WHERE status='CLOSED' AND date_from<=? AND date_to>=? LIMIT 1",(str(original['journal_date']),str(original['journal_date']))).fetchone():
+            raise ValueError("لا يمكن إلغاء سند يقع قيده الأصلي داخل فترة محاسبية مغلقة.")
+        c.execute("UPDATE journal_entries SET is_posted=0 WHERE journal_id=?",(journal_id,))
         cur=c.execute("UPDATE treasury_vouchers SET status='VOID' WHERE voucher_id=? AND status='POSTED'",(int(voucher_id),))
-        if cur.rowcount!=1:
-            raise ValueError("تعذر اعتماد الإلغاء؛ راجع حالة السند قبل أي إجراء آخر.")
-        audit(c,user_id,"CANCEL","treasury_vouchers",int(voucher_id),
-              f"{row['voucher_no']}; reason={reason}; reversal_journal_id={reversal['reversal_journal_id']}")
+        if cur.rowcount!=1: raise ValueError("تعذر اعتماد الإلغاء؛ راجع حالة السند قبل أي إجراء آخر.")
+        audit(c,user_id,"CANCEL_IN_PLACE","treasury_vouchers",int(voucher_id),f"{row['voucher_no']}; reason={reason}; original_journal={journal_id}; no_reversal=true")
     return {"voucher_id":int(voucher_id),"voucher_no":row["voucher_no"],
-            "original_journal_id":journal_id,"reversal_journal_id":reversal["reversal_journal_id"],
+            "original_journal_id":journal_id,"reversal_journal_id":None,
             "cancellation_date":str(cancellation_date),"reason":reason}
 
 
@@ -2468,7 +3078,7 @@ def add_expense(data,user_id,path=DB_PATH):
         if not c.execute("SELECT 1 FROM accounts WHERE account_code=? AND account_type='EXPENSE'",(account,)).fetchone():
             raise ValueError("حساب المصروف غير موجود أو ليس حساب مصروفات.")
         if discount_amount and discount_kind=="EARNED" and not c.execute("SELECT 1 FROM accounts WHERE account_code='411'").fetchone():
-            c.execute("INSERT INTO accounts(account_code,account_name,account_type) VALUES('411','خصومات مكتسبة من الموردين','REVENUE')")
+            c.execute("INSERT INTO accounts(account_code,account_name,account_type,system_managed) VALUES('411','خصومات مكتسبة من الموردين','REVENUE',1)")
         columns={r[1] for r in c.execute("PRAGMA table_info(expenses)")}
         fields=["expense_date","activity_id","category_id","description","amount","cash_amount","bank_amount",
                 "vodafone_amount","other_bank_amount","expense_account_code","main_category_id","sub_category_id","created_by"]
@@ -2564,6 +3174,37 @@ def transport_allowances_list(date_from=None, date_to=None, beneficiary_name=Non
         return [dict(r) for r in rows]
 
 
+def correct_transport_allowance_date(transport_id, new_date, user_id, path=DB_PATH):
+    """Correct the operation date across the transport source, expense and linked journal."""
+    try:
+        day=date.fromisoformat(str(new_date)).isoformat()
+    except (TypeError,ValueError):
+        raise ValueError("التاريخ الصحيح غير صالح؛ استخدم يوم-شهر-سنة أو YYYY-MM-DD.")
+    with get_connection(path) as c:
+        c.execute("BEGIN IMMEDIATE")
+        actor=c.execute("SELECT role,is_active FROM users WHERE user_id=?",(int(user_id),)).fetchone() if user_id is not None else None
+        if not actor or actor["role"]!="admin" or not actor["is_active"]:
+            raise PermissionError("تصحيح تاريخ بدل الانتقال متاح لمدير النظام فقط.")
+        _stage47_check_date(c,day,"تاريخ العملية الصحيح")
+        row=c.execute("""SELECT t.transport_id,t.allowance_date,t.expense_id,t.status,e.expense_date
+            FROM transport_allowance_details t JOIN expenses e USING(expense_id)
+            WHERE t.transport_id=?""",(int(transport_id),)).fetchone()
+        if not row: raise ValueError("حركة بدل الانتقال المحددة غير موجودة.")
+        if row["status"]!="ACTIVE": raise ValueError("لا يمكن تصحيح حركة ملغاة.")
+        old=str(row["allowance_date"])
+        journals=c.execute("SELECT journal_id,journal_date,is_posted FROM journal_entries WHERE transaction_type='EXPENSE' AND reference_id=?",(int(row["expense_id"]),)).fetchall()
+        for j in journals:
+            if not int(j["is_posted"] or 0):
+                raise ValueError("القيد المرتبط غير مرحّل؛ يلزم مراجعته قبل تصحيح التاريخ.")
+        c.execute("UPDATE transport_allowance_details SET allowance_date=? WHERE transport_id=?",(day,int(transport_id)))
+        c.execute("UPDATE expenses SET expense_date=? WHERE expense_id=?",(day,int(row["expense_id"])))
+        c.execute("UPDATE journal_entries SET journal_date=? WHERE transaction_type='EXPENSE' AND reference_id=?",(day,int(row["expense_id"])))
+        audit(c,user_id,"CORRECT_DATE","transport_allowance_details",int(transport_id),
+              f"old={old};new={day};expense_id={row['expense_id']};journals={len(journals)}")
+        return {"transport_id":int(transport_id),"old_date":old,"new_date":day,
+                "expense_id":int(row["expense_id"]),"journals_updated":len(journals)}
+
+
 def transport_allowance_summary(date_from=None, date_to=None, path=DB_PATH):
     """Summarize the unified transport account by beneficiary and period, posted rows only."""
     for value in (date_from, date_to):
@@ -2590,41 +3231,27 @@ def transport_allowance_summary(date_from=None, date_to=None, path=DB_PATH):
 
 
 def cancel_transport_allowance(transport_id, cancellation_date, reason, user_id, path=DB_PATH):
-    """Cancel a paid transport allowance by immutable reversal; keep original detail visible."""
-    tid=int(transport_id)
-    day=_kayak_owner_validate_date(cancellation_date,"تاريخ الإلغاء")
-    reason=str(reason or "").strip()
+    """Cancel an allowance by deactivating its original journal; keep source and audit history."""
+    tid=int(transport_id); day=_kayak_owner_validate_date(cancellation_date,"تاريخ الإلغاء")
+    reason=str(reason or '').strip()
     if not reason: raise ValueError("سبب إلغاء بدل الانتقالات مطلوب.")
     with get_connection(path) as c:
         c.execute("BEGIN IMMEDIATE")
-        row=c.execute("""SELECT t.*,e.expense_id,j.journal_id,j.journal_date,j.is_posted
-            FROM transport_allowance_details t JOIN expenses e USING(expense_id)
-            LEFT JOIN journal_entries j ON j.transaction_type='EXPENSE' AND j.reference_id=e.expense_id
-            WHERE t.transport_id=?""",(tid,)).fetchone()
+        row=c.execute("SELECT t.*,e.expense_id,j.journal_id,j.journal_date,j.is_posted FROM transport_allowance_details t JOIN expenses e USING(expense_id) LEFT JOIN journal_entries j ON j.transaction_type='EXPENSE' AND j.reference_id=e.expense_id WHERE t.transport_id=?",(tid,)).fetchone()
         if not row: raise ValueError("عملية بدل الانتقالات غير موجودة.")
-        if row["status"]!="ACTIVE": raise ValueError("عملية البدل سبق إلغاؤها أو تصحيحها.")
-        if not row["journal_id"] or not row["is_posted"]: raise ValueError("لا يوجد قيد صرف مرحّل يمكن عكسه؛ راجع الحركة يدويًا.")
-        original_id=int(row["journal_id"])
-        if day<row["journal_date"]: raise ValueError("تاريخ الإلغاء لا يجوز أن يسبق تاريخ الصرف الأصلي.")
-        if c.execute("SELECT 1 FROM journal_corrections WHERE original_journal_id=?",(original_id,)).fetchone():
-            raise ValueError("سبق عكس قيد هذه الحركة؛ لا يمكن تكرار الإلغاء.")
-        period=c.execute("SELECT status FROM accounting_periods WHERE date_from<=? AND date_to>=? ORDER BY date_from DESC LIMIT 1",(day,day)).fetchone()
-        if period and period["status"]=="CLOSED": raise ValueError("تاريخ الإلغاء يقع داخل فترة محاسبية مغلقة.")
-        lines=c.execute("SELECT account_code,debit,credit FROM journal_lines WHERE journal_id=? ORDER BY line_id",(original_id,)).fetchall()
-        debit=round(sum(float(x["debit"] or 0) for x in lines),2)
-        credit=round(sum(float(x["credit"] or 0) for x in lines),2)
+        if row['status']!='ACTIVE': raise ValueError("عملية البدل سبق إلغاؤها أو تصحيحها.")
+        if not row['journal_id'] or not row['is_posted']: raise ValueError("لا يوجد قيد أصلي نشط يمكن إلغاؤه.")
+        original_id=int(row['journal_id'])
+        for check_day in (day,str(row['journal_date'])):
+            period=c.execute("SELECT 1 FROM accounting_periods WHERE status='CLOSED' AND date_from<=? AND date_to>=? LIMIT 1",(check_day,check_day)).fetchone()
+            if period: raise ValueError("لا يمكن إلغاء بدل يقع داخل فترة محاسبية مغلقة.")
+        lines=c.execute("SELECT debit,credit FROM journal_lines WHERE journal_id=?",(original_id,)).fetchall()
+        debit=round(sum(float(x['debit'] or 0) for x in lines),2); credit=round(sum(float(x['credit'] or 0) for x in lines),2)
         if len(lines)<2 or debit<=0 or abs(debit-credit)>0.009: raise ValueError("القيد الأصلي غير متوازن؛ لا يمكن إلغاؤه آليًا.")
-        reverse_lines=[(x["account_code"],float(x["credit"] or 0),float(x["debit"] or 0)) for x in lines]
-        reversal_id=post_journal(c,day,"REVERSAL",original_id,
-            f"عكس بدل انتقالات رقم {tid}: {reason}",reverse_lines,user_id)
-        c.execute("INSERT INTO journal_corrections(original_journal_id,reversal_journal_id,correction_reason,created_by) VALUES(?,?,?,?)",
-                  (original_id,reversal_id,reason,user_id))
-        c.execute("UPDATE transport_allowance_details SET status='CANCELLED',cancellation_journal_id=?,cancellation_date=?,cancellation_reason=?,cancelled_by=?,cancelled_at=CURRENT_TIMESTAMP WHERE transport_id=? AND status='ACTIVE'",
-                  (reversal_id,day,reason,user_id,tid))
-        audit(c,user_id,"CANCEL","transport_allowance_details",tid,
-              f"original_journal={original_id};reversal_journal={reversal_id};date={day};reason={reason}")
-        return {"transport_id":tid,"original_journal_id":original_id,"reversal_journal_id":reversal_id,
-                "amount":debit,"cancellation_date":day}
+        c.execute("UPDATE journal_entries SET is_posted=0 WHERE journal_id=?",(original_id,))
+        c.execute("UPDATE transport_allowance_details SET status='CANCELLED',cancellation_journal_id=NULL,cancellation_date=?,cancellation_reason=?,cancelled_by=?,cancelled_at=CURRENT_TIMESTAMP WHERE transport_id=? AND status='ACTIVE'",(day,reason,user_id,tid))
+        audit(c,user_id,"CANCEL_IN_PLACE","transport_allowance_details",tid,f"original_journal={original_id}; no_reversal=true; date={day}; reason={reason}")
+        return {"transport_id":tid,"original_journal_id":original_id,"reversal_journal_id":None,"amount":debit,"cancellation_date":day}
 
 
 def transport_legacy_candidates(beneficiary_name, amount=None, date_from=None, date_to=None, path=DB_PATH):
@@ -2643,6 +3270,140 @@ def transport_legacy_candidates(beneficiary_name, amount=None, date_from=None, d
         return [dict(r) for r in rows]
 
 
+def transfers_report(date_from, date_to, path=DB_PATH):
+    """Detailed account-transfer register with journal reference and totals."""
+    for value in (date_from,date_to): date.fromisoformat(str(value))
+    if str(date_from)>str(date_to): raise ValueError("تاريخ بداية التقرير أكبر من نهايته.")
+    with get_connection(path) as c:
+        rows=c.execute("""SELECT t.transfer_id,t.transfer_date,t.from_account_code,
+            COALESCE(a1.account_name,t.from_account_code) from_account_name,
+            t.to_account_code,COALESCE(a2.account_name,t.to_account_code) to_account_name,
+            t.amount,COALESCE(t.fee_amount,0) fee_amount,t.description,t.created_at,
+            j.journal_id,COALESCE(u.full_name,'') created_by_name
+            FROM account_transfers t
+            LEFT JOIN accounts a1 ON a1.account_code=t.from_account_code
+            LEFT JOIN accounts a2 ON a2.account_code=t.to_account_code
+            LEFT JOIN journal_entries j ON j.transaction_type='TRANSFER' AND j.reference_id=t.transfer_id
+            LEFT JOIN users u ON u.user_id=t.created_by
+            WHERE date(t.transfer_date) BETWEEN date(?) AND date(?)
+            ORDER BY date(t.transfer_date),t.transfer_id""",(str(date_from),str(date_to))).fetchall()
+    result=[dict(r) for r in rows]
+    return {"rows":result,"count":len(result),"amount_total":round(sum(float(r["amount"] or 0) for r in result),2),
+            "fees_total":round(sum(float(r["fee_amount"] or 0) for r in result),2)}
+
+
+def external_boat_rental_report(date_from, date_to, path=DB_PATH):
+    """Dedicated report for boats hired by the academy from third-party lessors."""
+    for value in (date_from,date_to): date.fromisoformat(str(value))
+    if str(date_from)>str(date_to): raise ValueError("تاريخ بداية التقرير أكبر من نهايته.")
+    with get_connection(path) as c:
+        rows=c.execute("""SELECT e.expense_id,e.expense_date,d.lessor_name,d.lessor_phone,
+            d.boat_type,d.boat_count,d.hourly_rate,d.rental_hours,d.rental_start,d.rental_end,
+            d.paddles_count,d.life_jackets_count,d.rental_cost,d.notes,
+            e.cash_amount,e.bank_amount,e.vodafone_amount,e.other_bank_amount,
+            e.description,e.expense_account_code,j.journal_id,s.supplier_id
+            FROM boat_rental_expense_details d JOIN expenses e USING(expense_id)
+            LEFT JOIN suppliers s ON s.supplier_name=d.lessor_name
+            LEFT JOIN journal_entries j ON j.transaction_type='EXPENSE' AND j.reference_id=e.expense_id
+            WHERE date(e.expense_date) BETWEEN date(?) AND date(?)
+            ORDER BY date(e.expense_date),e.expense_id""",(str(date_from),str(date_to))).fetchall()
+    result=[dict(r) for r in rows]
+    return {"rows":result,"count":len(result),"rental_total":round(sum(float(r["rental_cost"] or 0) for r in result),2),
+            "cash_total":round(sum(float(r["cash_amount"] or 0) for r in result),2),
+            "bank_total":round(sum(float(r["bank_amount"] or 0) for r in result),2),
+            "vodafone_total":round(sum(float(r["vodafone_amount"] or 0) for r in result),2),
+            "other_bank_total":round(sum(float(r["other_bank_amount"] or 0) for r in result),2)}
+
+
+def add_asset_exit_permit(data, user_id=None, path=DB_PATH):
+    """Create a physical exit permission for academy boats/equipment; no financial posting."""
+    required=("exit_date","exit_time","receiving_entity","receiver_name","purpose")
+    missing=[k for k in required if not str(data.get(k) or "").strip()]
+    if missing: raise ValueError("استكمل تاريخ ووقت الخروج والجهة المستلمة واسم المستلم والغرض من الخروج.")
+    try: exit_day=date.fromisoformat(str(data["exit_date"])).isoformat()
+    except (TypeError,ValueError): raise ValueError("تاريخ الخروج غير صحيح.")
+    try: datetime.strptime(str(data["exit_time"]),"%H:%M")
+    except ValueError: raise ValueError("وقت الخروج يجب أن يكون بصيغة 24 ساعة HH:MM.")
+    items=data.get("items") or []
+    clean=[]
+    for item in items:
+        desc=str(item.get("item_description") or "").strip()
+        if not desc: continue
+        qty=float(item.get("quantity",1) or 0)
+        if qty<=0: raise ValueError("عدد كل مركب أو معدة يجب أن يكون أكبر من صفر.")
+        condition=str(item.get("condition_at_exit") or "").strip()
+        if not condition: raise ValueError(f"حدد الحالة عند الخروج للبند: {desc}.")
+        typ=str(item.get("item_type") or "OTHER").upper()
+        if typ not in {"BOAT","EQUIPMENT","OTHER"}: typ="OTHER"
+        clean.append((typ,item.get("asset_ref_id"),desc,qty,str(item.get("specifications") or "").strip(),condition,str(item.get("notes") or "").strip()))
+    if not clean: raise ValueError("أدخل بند مركب أو معدة واحدًا على الأقل.")
+    with get_connection(path) as c:
+        c.execute("BEGIN IMMEDIATE")
+        _stage47_check_date(c,exit_day,"تاريخ الخروج")
+        cur=c.execute("""INSERT INTO asset_exit_permits(permit_no,exit_date,exit_time,receiving_entity,receiver_name,
+            national_id,contact_phone,job_title,purpose,destination,usage_duration,notes,created_by)
+            VALUES('PENDING',?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (exit_day,str(data["exit_time"]),str(data["receiving_entity"]).strip(),str(data["receiver_name"]).strip(),
+             str(data.get("national_id") or "").strip(),str(data.get("contact_phone") or "").strip(),
+             str(data.get("job_title") or "").strip(),str(data["purpose"]).strip(),str(data.get("destination") or "").strip(),
+             str(data.get("usage_duration") or "").strip(),str(data.get("notes") or "").strip(),user_id))
+        permit_id=int(cur.lastrowid); permit_no=f"EX-{date.fromisoformat(exit_day).year}-{permit_id:06d}"
+        c.execute("UPDATE asset_exit_permits SET permit_no=? WHERE permit_id=?",(permit_no,permit_id))
+        for item in clean:
+            c.execute("""INSERT INTO asset_exit_items(permit_id,item_type,asset_ref_id,item_description,quantity,
+                specifications,condition_at_exit,notes) VALUES(?,?,?,?,?,?,?,?)""",(permit_id,*item))
+        audit(c,user_id,"CREATE","asset_exit_permits",permit_id,f"permit_no={permit_no};items={len(clean)};exit_date={exit_day}")
+    return {"permit_id":permit_id,"permit_no":permit_no,"items_count":len(clean)}
+
+
+def asset_exit_permits_list(date_from=None,date_to=None,status=None,path=DB_PATH):
+    with get_connection(path) as c:
+        rows=c.execute("""SELECT p.*,COUNT(i.item_id) item_count,COALESCE(SUM(i.quantity),0) total_quantity
+            FROM asset_exit_permits p LEFT JOIN asset_exit_items i USING(permit_id)
+            WHERE (? IS NULL OR date(p.exit_date)>=date(?)) AND (? IS NULL OR date(p.exit_date)<=date(?))
+              AND (? IS NULL OR p.status=?)
+            GROUP BY p.permit_id ORDER BY date(p.exit_date) DESC,p.permit_id DESC""",
+            (date_from,date_from,date_to,date_to,status,status)).fetchall()
+        return [dict(r) for r in rows]
+
+
+def asset_exit_permit_details(permit_id,path=DB_PATH):
+    with get_connection(path) as c:
+        permit=c.execute("SELECT * FROM asset_exit_permits WHERE permit_id=?",(int(permit_id),)).fetchone()
+        if not permit: raise ValueError("إذن الخروج غير موجود.")
+        items=c.execute("SELECT * FROM asset_exit_items WHERE permit_id=? ORDER BY item_id",(int(permit_id),)).fetchall()
+        return {"permit":dict(permit),"items":[dict(x) for x in items]}
+
+
+def record_asset_exit_return(permit_id, data, user_id=None, path=DB_PATH):
+    """Record the return/receiving minutes for an issued permit, item by item."""
+    try: return_day=date.fromisoformat(str(data.get("return_date") or "")).isoformat()
+    except (TypeError,ValueError): raise ValueError("تاريخ العودة غير صحيح.")
+    try: datetime.strptime(str(data.get("return_time") or ""),"%H:%M")
+    except ValueError: raise ValueError("وقت العودة يجب أن يكون بصيغة HH:MM.")
+    receiver=str(data.get("return_received_by") or "").strip()
+    if not receiver: raise ValueError("اسم مسؤول استلام العهدة عند العودة إلزامي.")
+    conditions=data.get("conditions") or {}
+    with get_connection(path) as c:
+        c.execute("BEGIN IMMEDIATE")
+        _stage47_check_date(c,return_day,"تاريخ العودة")
+        row=c.execute("SELECT * FROM asset_exit_permits WHERE permit_id=?",(int(permit_id),)).fetchone()
+        if not row: raise ValueError("إذن الخروج غير موجود.")
+        if row["status"]!="OUT": raise ValueError("لا يمكن تسجيل العودة؛ الإذن ليس في حالة خارج الأكاديمية.")
+        if return_day<str(row["exit_date"]): raise ValueError("تاريخ العودة لا يجوز أن يسبق تاريخ الخروج.")
+        items=c.execute("SELECT item_id,item_description FROM asset_exit_items WHERE permit_id=?",(int(permit_id),)).fetchall()
+        for item in items:
+            condition=str(conditions.get(str(item["item_id"])) or conditions.get(int(item["item_id"])) or "").strip()
+            if not condition: raise ValueError(f"أدخل حالة العودة للبند {item['item_description']}.")
+            c.execute("UPDATE asset_exit_items SET condition_at_return=? WHERE item_id=?",(condition,int(item["item_id"])))
+        summary=str(data.get("return_condition_summary") or "").strip()
+        c.execute("""UPDATE asset_exit_permits SET status='RETURNED',return_date=?,return_time=?,
+            return_received_by=?,return_receiver_name=?,return_condition_summary=? WHERE permit_id=?""",
+            (return_day,str(data["return_time"]),receiver,str(data.get("return_receiver_name") or row["receiver_name"]),summary,int(permit_id)))
+        audit(c,user_id,"RETURN","asset_exit_permits",int(permit_id),f"return_date={return_day};received_by={receiver};items={len(items)}")
+    return {"permit_id":int(permit_id),"return_date":return_day,"items_count":len(items),"status":"RETURNED"}
+
+
 def add_boat_rental_expense(data,user_id=None,path=DB_PATH):
     """Register boats hired by the academy as an expense, distinct from rental revenue.
 
@@ -2653,37 +3414,66 @@ def add_boat_rental_expense(data,user_id=None,path=DB_PATH):
     boat_type=str(data.get("boat_type") or "").strip()
     lessor=str(data.get("lessor_name") or "").strip()
     phone=str(data.get("lessor_phone") or "").strip()
-    if not boat_type or not lessor or not phone:
-        raise ValueError("نوع المركب واسم المؤجر ورقم موبايله بيانات إلزامية.")
+    national_id=str(data.get("lessor_national_id") or "").strip() or None
+    # Optional particulars use explicit neutral labels; the transaction still
+    # retains its date, value, payment evidence and rental-detail audit record.
+    boat_type=boat_type or "أخرى"
+    lessor=lessor or "مؤجر غير محدد"
+    phone=phone or ""
     count=int(data.get("boat_count",0) or 0)
     hours=float(data.get("rental_hours",0) or 0)
     rate=float(data.get("hourly_rate",0) or 0)
     cost=round(float(data.get("rental_cost",0) or 0),2)
     paddles=int(data.get("paddles_count",0) or 0)
     jackets=int(data.get("life_jackets_count",0) or 0)
-    if count<=0 or hours<=0 or rate<0 or cost<=0 or paddles<0 or jackets<0:
-        raise ValueError("راجع عدد المراكب والساعات والسعر والتكلفة وأعداد الملحقات.")
+    if count<=0 or hours<=0:
+        raise ValueError("عدد المراكب وساعات التأجير يجب أن يكونا أكبر من صفر.")
+    if rate<0 or cost<=0 or paddles<0 or jackets<0:
+        raise ValueError("راجع التكلفة والسعر وأعداد الملحقات.")
+    if rate<=0: rate=round(cost/(count*hours),2)
     start=str(data.get("rental_start") or "").strip(); end=str(data.get("rental_end") or "").strip()
-    if not start or not end: raise ValueError("وقت بداية ونهاية التأجير مطلوبان.")
-    try:
-        st=datetime.strptime(start,"%H:%M"); en=datetime.strptime(end,"%H:%M")
-    except ValueError:
-        raise ValueError("اكتب الوقت بصيغة 24 ساعة مثل 09:30.")
-    if en<=st: raise ValueError("وقت نهاية التأجير يجب أن يكون بعد وقت البداية.")
-    expected=round(count*rate*hours,2)
-    if abs(expected-cost)>0.009:
-        raise ValueError("إجمالي التكلفة يجب أن يساوي عدد المراكب × سعر الساعة × عدد الساعات.")
+    if start or end:
+        if start:
+            try: datetime.strptime(start,"%H:%M")
+            except ValueError: raise ValueError("وقت الاستلام يجب أن يكون بصيغة 24 ساعة مثل 09:30.")
+        if end:
+            try: datetime.strptime(end,"%H:%M")
+            except ValueError: raise ValueError("وقت الإرجاع يجب أن يكون بصيغة 24 ساعة مثل 10:30.")
     parts={k:round(float(data.get(k,0) or 0),2) for k in ("cash_amount","bank_amount","vodafone_amount","other_bank_amount")}
     if any(v<0 for v in parts.values()) or abs(sum(parts.values())-cost)>0.009:
         raise ValueError("يجب أن يساوي مجموع وسائل السداد إجمالي تكلفة التأجير.")
+    # Idempotency guard: the UI may report an error after the expense transaction
+    # committed. A rapid retry with identical business facts must return the
+    # already-created source instead of posting a second expense.
     with get_connection(path) as c:
-        existing=c.execute("SELECT supplier_id FROM suppliers WHERE LOWER(TRIM(supplier_name))=LOWER(TRIM(?))",(lessor,)).fetchone()
-    if existing:
-        supplier_id=int(existing["supplier_id"])
+        duplicate=c.execute("""SELECT e.expense_id FROM boat_rental_expense_details d
+            JOIN expenses e USING(expense_id)
+            WHERE e.expense_date=? AND d.boat_type=? AND d.boat_count=?
+              AND ABS(d.hourly_rate-?)<0.005 AND ABS(d.rental_hours-?)<0.005
+              AND d.lessor_name=? AND d.lessor_phone=? AND ABS(d.rental_cost-?)<0.005
+              AND COALESCE(d.notes,'')=? AND ABS(e.cash_amount-?)<0.005
+              AND ABS(e.bank_amount-?)<0.005 AND ABS(e.vodafone_amount-?)<0.005
+              AND ABS(e.other_bank_amount-?)<0.005
+              AND d.created_at>=datetime('now','-2 minutes')
+            ORDER BY e.expense_id DESC LIMIT 1""",
+            (str(data["expense_date"]),boat_type,count,rate,hours,lessor,phone,cost,
+             str(data.get("notes") or "").strip(),parts["cash_amount"],parts["bank_amount"],
+             parts["vodafone_amount"],parts["other_bank_amount"])).fetchone()
+        if duplicate: return int(duplicate["expense_id"])
+    if lessor != "مؤجر غير محدد":
         with get_connection(path) as c:
-            c.execute("UPDATE suppliers SET phone=? WHERE supplier_id=? AND (phone IS NULL OR TRIM(phone)='')",(phone,supplier_id))
+            existing=c.execute("SELECT supplier_id FROM suppliers WHERE LOWER(TRIM(supplier_name))=LOWER(TRIM(?))",(lessor,)).fetchone()
+        if existing:
+            supplier_id=int(existing["supplier_id"])
+            with get_connection(path) as c:
+                c.execute("""UPDATE suppliers SET
+                    phone=CASE WHEN phone IS NULL OR TRIM(phone)='' THEN ? ELSE phone END,
+                    national_id=CASE WHEN ? IS NOT NULL THEN ? ELSE national_id END
+                    WHERE supplier_id=?""", (phone,national_id,national_id,supplier_id))
+        else:
+            supplier_id=add_supplier({"supplier_name":lessor,"phone":phone,"national_id":national_id,"notes":"مؤجر مراكب"},user_id,path)
     else:
-        supplier_id=add_supplier({"supplier_name":lessor,"phone":phone,"notes":"مؤجر مراكب"},user_id,path)
+        supplier_id=None
     with get_connection(path) as c:
         category=c.execute("SELECT category_id FROM expense_categories WHERE expense_account_code='5116' ORDER BY category_id LIMIT 1").fetchone()
         sub=c.execute("SELECT sub_category_id,main_category_id FROM expense_subcategories WHERE account_code='5116' AND is_active=1 ORDER BY sub_category_id LIMIT 1").fetchone()
@@ -2709,6 +3499,92 @@ def add_boat_rental_expense(data,user_id=None,path=DB_PATH):
     return expense_id
 
 
+
+def list_boat_rental_expenses(date_from=None,date_to=None,path=DB_PATH):
+    sql="""SELECT e.expense_id,e.expense_date,e.description,e.amount,e.cash_amount,e.bank_amount,
+        e.vodafone_amount,e.other_bank_amount,d.boat_type,d.boat_count,d.hourly_rate,d.rental_hours,
+        d.rental_start,d.rental_end,d.lessor_name,d.lessor_phone,d.paddles_count,d.life_jackets_count,
+        d.rental_cost,d.notes,d.created_at
+        FROM boat_rental_expense_details d JOIN expenses e USING(expense_id) WHERE 1=1"""
+    args=[]
+    if date_from: sql+=" AND e.expense_date>=?"; args.append(date_from)
+    if date_to: sql+=" AND e.expense_date<=?"; args.append(date_to)
+    sql+=" ORDER BY e.expense_date DESC,e.expense_id DESC"
+    with get_connection(path) as c: return [dict(r) for r in c.execute(sql,args).fetchall()]
+
+
+
+def update_boat_rental_expense_details(expense_id,data,user_id=None,path=DB_PATH):
+    allowed={"boat_type","boat_count","hourly_rate","rental_hours","rental_start","rental_end",
+             "lessor_name","lessor_phone","paddles_count","life_jackets_count","rental_cost","notes"}
+    changes={k:v for k,v in data.items() if k in allowed}
+    if not changes: return False
+    with get_connection(path) as c:
+        row=c.execute("SELECT rental_expense_detail_id FROM boat_rental_expense_details WHERE expense_id=?",(int(expense_id),)).fetchone()
+        if not row: raise ValueError("تفاصيل إيجار المركب غير موجودة.")
+        sets=",".join(f"{k}=?" for k in changes)
+        c.execute(f"UPDATE boat_rental_expense_details SET {sets} WHERE expense_id=?",[*changes.values(),int(expense_id)])
+        audit(c,user_id,"UPDATE","boat_rental_expense_details",int(row["rental_expense_detail_id"]),str(sorted(changes)))
+    return True
+
+def list_staff_advances(date_from=None,date_to=None,search=None,path=DB_PATH,include_cancelled=False):
+    sql="""SELECT a.*,COALESCE((SELECT SUM(r.amount) FROM staff_advance_repayments r WHERE r.advance_id=a.advance_id),0) repaid,
+        COALESCE((SELECT SUM(o.amount) FROM staff_advance_offsets o WHERE o.advance_id=a.advance_id),0) offset_amount,
+        (SELECT MAX(journal_id) FROM journal_entries j WHERE j.transaction_type='STAFF_ADVANCE' AND j.reference_id=a.advance_id) journal_id
+        FROM staff_advances a WHERE 1=1"""
+    if not include_cancelled: sql += " AND COALESCE(a.notes,'') NOT LIKE '%ملغي بطلب مدير النظام%'"
+    args=[]
+    if date_from: sql+=" AND a.advance_date>=?"; args.append(date_from)
+    if date_to: sql+=" AND a.advance_date<=?"; args.append(date_to)
+    if search:
+        sql+=" AND (a.beneficiary_name LIKE ? OR a.beneficiary_type LIKE ? OR COALESCE(a.notes,'') LIKE ?)"
+        args.extend([f"%{search}%"]*3)
+    sql+=" ORDER BY a.advance_date DESC,a.advance_id DESC"
+    with get_connection(path) as c: return [dict(r) for r in c.execute(sql,args).fetchall()]
+
+
+def update_staff_advance(advance_id,data,user_id,path=DB_PATH):
+    aid=int(advance_id); amount=round(float(data.get('amount') or 0),2)
+    if amount<=0: raise ValueError("قيمة السلفة يجب أن تكون أكبر من صفر.")
+    with get_connection(path) as c:
+        row=c.execute("SELECT * FROM staff_advances WHERE advance_id=?",(aid,)).fetchone()
+        if not row: raise ValueError("السلفة غير موجودة.")
+        if c.execute("SELECT 1 FROM staff_advance_repayments WHERE advance_id=? LIMIT 1",(aid,)).fetchone() or c.execute("SELECT 1 FROM staff_advance_offsets WHERE advance_id=? LIMIT 1",(aid,)).fetchone():
+            raise ValueError("لا يمكن تعديل سلفة لها استردادات أو تسويات مرتبطة؛ راجع سجل التسويات أولاً.")
+        journal=c.execute("SELECT journal_id FROM journal_entries WHERE transaction_type='STAFF_ADVANCE' AND reference_id=? ORDER BY journal_id DESC LIMIT 1",(aid,)).fetchone()
+    with get_connection(path) as c:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("UPDATE staff_advances SET advance_date=?,beneficiary_type=?,beneficiary_name=?,amount=?,payment_account_code=?,notes=?,staff_id=? WHERE advance_id=?",
+            (data['advance_date'],data.get('beneficiary_type') or 'أخرى',data['beneficiary_name'],amount,data['payment_account_code'],data.get('notes'),data.get('staff_id'),aid))
+        lines=[('220',amount,0),(data['payment_account_code'],0,amount)]
+        if journal:
+            jid=update_original_journal_in_transaction(c,int(journal['journal_id']),data['advance_date'],'سلفة - '+data['beneficiary_name'],lines,user_id)
+        else:
+            jid=post_journal(c,data['advance_date'],'STAFF_ADVANCE',aid,'سلفة - '+data['beneficiary_name'],lines,user_id)
+        audit(c,user_id,'UPDATE','staff_advances',aid,f"amount={amount}; original_journal={jid}")
+    return aid
+
+
+def delete_staff_advance(advance_id,user_id,path=DB_PATH):
+    aid=int(advance_id)
+    with get_connection(path) as c:
+        row=c.execute("SELECT * FROM staff_advances WHERE advance_id=?",(aid,)).fetchone()
+        if not row: raise ValueError("السلفة غير موجودة.")
+        if c.execute("SELECT 1 FROM staff_advance_repayments WHERE advance_id=? LIMIT 1",(aid,)).fetchone() or c.execute("SELECT 1 FROM staff_advance_offsets WHERE advance_id=? LIMIT 1",(aid,)).fetchone():
+            raise ValueError("لا يمكن حذف سلفة لها استردادات أو تسويات مرتبطة.")
+        journals=[int(x[0]) for x in c.execute("""SELECT j.journal_id FROM journal_entries j
+            WHERE j.transaction_type='STAFF_ADVANCE' AND j.reference_id=? AND j.is_posted=1
+              AND NOT EXISTS(SELECT 1 FROM journal_corrections x WHERE x.original_journal_id=j.journal_id)
+              AND j.transaction_type<>'REVERSAL' ORDER BY j.journal_id DESC LIMIT 1""",(aid,)).fetchall()]
+    with get_connection(path) as c:
+        c.execute("BEGIN IMMEDIATE")
+        for jid in journals:
+            c.execute("UPDATE journal_entries SET is_posted=0 WHERE journal_id=?",(jid,))
+        c.execute("UPDATE staff_advances SET notes=CASE WHEN COALESCE(notes,'')='' THEN ? ELSE notes || ' | ' || ? END WHERE advance_id=?",
+                  ("ملغي بطلب مدير النظام","ملغي بطلب مدير النظام",aid))
+        audit(c,user_id,'CANCEL_IN_PLACE','staff_advances',aid,f"original_journals={journals}; no_reversal=true")
+    return aid
+
 def add_subscription(data,user_id,path=DB_PATH):
     """Sell a subscription and post its cash/bank receipt and subscription revenue."""
     amount=round(float(data.get("amount",0) or 0),2)
@@ -2721,6 +3597,12 @@ def add_subscription(data,user_id,path=DB_PATH):
         c.execute("BEGIN IMMEDIATE")
         plan=c.execute("SELECT * FROM subscription_plans WHERE plan_id=? AND is_active=1",(int(data["plan_id"]),)).fetchone()
         if not plan: raise ValueError("خطة الاشتراك غير موجودة أو غير نشطة.")
+        one_session_price, monthly_price=_rowing_session_price_limits(c)
+        if int(plan["sessions_count"] or 0)==1 and monthly_price is not None and amount>=monthly_price:
+            raise ValueError(f"قيمة السيشن الواحد يجب أن تكون أقل من أقل اشتراك متعدد الجلسات ({monthly_price:,.2f} ج.م).")
+        if int(plan["sessions_count"] or 0)>1 and one_session_price is not None and amount<=one_session_price:
+            raise ValueError(f"قيمة الاشتراك متعدد الجلسات يجب أن تكون أكبر من سعر السيشن الواحد ({one_session_price:,.2f} ج.م).")
+        revenue_kind,revenue_account,revenue_label=_subscription_revenue_classification(plan)
         customer_id=data.get("customer_id")
         if customer_id is not None:
             if not c.execute(
@@ -2737,9 +3619,10 @@ def add_subscription(data,user_id,path=DB_PATH):
                      (sale_date,int(data["plan_id"]),data.get("customer_name"),amount,
                       "Cash" if payment_account=="101" else "Bank",payment_account,data.get("expiry_date"),user_id,customer_id))
         sid=cur.lastrowid
-        post_journal(c,sale_date,"SUBSCRIPTION",sid,"بيع اشتراك: "+str(plan["plan_name"]),
-                     [(payment_account,amount,0),("404",0,amount)],user_id)
-        audit(c,user_id,"CREATE","subscription_sales",sid,f"amount={amount};plan={plan['plan_id']}")
+        post_journal(c,sale_date,"SUBSCRIPTION",sid,revenue_label+": "+str(plan["plan_name"]),
+                     [(payment_account,amount,0),(revenue_account,0,amount)],user_id)
+        audit(c,user_id,"CREATE","subscription_sales",sid,
+              f"amount={amount};plan={plan['plan_id']};classification={revenue_kind};revenue_account={revenue_account}")
         return sid
 
 
@@ -2776,7 +3659,12 @@ def add_reception_revenue(data,user_id,path=DB_PATH):
                            (int(data["activity_id"]),)).fetchone()
         if not activity or not activity["revenue_account_code"]:
             raise ValueError("النشاط غير موجود أو لا يرتبط بحساب إيراد.")
-        segment={"KAYAKING":"KAYAK","ROWING":"ROWING"}.get(str(activity["activity_name"]).upper())
+        activity_code=str(activity["activity_name"]).upper()
+        unit_price=round(amount/participants,2)
+        calculation_type="ROWING_SESSION" if activity_code=="ROWING" else "DIRECT"
+        if activity_code=="ROWING":
+            unit_price=_validate_rowing_session_unit_price(c,amount,participants)
+        segment={"KAYAKING":"KAYAK","ROWING":"ROWING"}.get(activity_code)
         if segment and customer:
             c.execute("INSERT OR IGNORE INTO customer_segments(customer_id,segment_code,assigned_by,source) VALUES(?,?,?,'RECEPTION')",
                       (int(customer["customer_id"]),segment,user_id))
@@ -2809,11 +3697,11 @@ def add_reception_revenue(data,user_id,path=DB_PATH):
             reservation_id=cur.lastrowid
         cur=c.execute("""INSERT INTO revenues(revenue_date,activity_id,description,customer_name,total_amount,
                          cash_amount,bank_amount,vodafone_amount,waffarha_amount,revenue_account_code,
-                         reservation_id,created_by)
-                         VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                         reservation_id,created_by,operation_date,calculation_type,quantity,unit_price)
+                         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                       (operation_date,activity["activity_id"],description,customer_name,amount,
                        parts["cash_amount"],parts["bank_amount"],parts["vodafone_amount"],parts["waffarha_amount"],
-                       activity["revenue_account_code"],reservation_id,user_id))
+                       activity["revenue_account_code"],reservation_id,user_id,operation_date,calculation_type,participants,unit_price))
         revenue_id=cur.lastrowid
         collected=parts["cash_amount"]+parts["bank_amount"]+parts["vodafone_amount"]
         if collected:
@@ -2849,13 +3737,15 @@ def add_reception_revenue(data,user_id,path=DB_PATH):
               f"Reception revenue linked to reservation {reservation_id}")
         return {"reservation_id":reservation_id,"revenue_id":revenue_id}
 
-def record_kayak_captain_rates(revenue_id, operation_type, participants, captain_ids, user_id, path=DB_PATH, captain_groups=None, rate_mode="FIXED", rate_value=None, captain_rates=None, launch_captain_id=None, launch_rate=None, pay_immediately=False):
-    """Record up to five kayak captains plus one launch captain.
+def record_kayak_captain_rates(revenue_id, operation_type, participants, captain_ids, user_id, path=DB_PATH, captain_groups=None, rate_mode="FIXED", rate_value=None, captain_rates=None, launch_captain_id=None, launch_rate=None, pay_immediately=True):
+    """Record kayak captains and immediately pay every operation rate from cash 101.
 
-    New direct-entry workflow may set ``pay_immediately=True``: each captain's
-    rate is paid from cash (101) in the same transaction and linked to the source
-    revenue. The default stays False for backward-compatible legacy callers.
+    Kayak captain wages are never accrued for later settlement. The operation
+    assignment, cash payment receipt, and balanced wage/cash journal are created
+    atomically for each captain on the operation date. ``pay_immediately`` is
+    retained only for compatibility with older callers; it cannot disable policy.
     """
+    pay_immediately = True
     operation_type=str(operation_type); participants=int(participants); rate_mode=str(rate_mode or "FIXED").upper()
     # Accept either a registered captain ID or a manually typed full name.
     # Names are resolved/created inside the same transaction as the wage accrual.
@@ -2985,10 +3875,12 @@ def record_kayak_captain_rates(revenue_id, operation_type, participants, captain
 
 
 def correct_revenue_date(revenue_id, new_date, correction_date=None, reason="", user_id=None, correct_journal=True, path=DB_PATH):
-    """Edit a revenue date and update its linked posted journal headers in place.
+    """Correct an operation date and its same-day, immediately-paid kayak wage entries.
 
-    No user-entered reason is required. The audit log retains the before/after dates.
-    Amounts, accounts, journal IDs and journal lines are preserved.
+    Revenue, operational rate, cash payment and linked journal header dates move
+    together when they represent the same original operation day. Journal IDs,
+    amounts and journal lines remain unchanged. Independent historical payments
+    whose actual cash date differs from the operation date are not moved.
     """
     try:
         new_day=date.fromisoformat(str(new_date))
@@ -3010,24 +3902,55 @@ def correct_revenue_date(revenue_id, new_date, correction_date=None, reason="", 
             AND is_posted=1 ORDER BY journal_id""",(int(revenue_id),)).fetchall()
         if correct_journal and not linked:
             raise ValueError("لم يتم العثور على قيود مرحلة مرتبطة بالإيراد؛ لم يتم تغيير أي بيانات.")
-        journal_ids=[int(r['journal_id']) for r in linked]
+        journal_ids={int(r['journal_id']) for r in linked}
         if correct_journal and journal_ids:
             marks=','.join('?' for _ in journal_ids)
-            c.execute(f"UPDATE journal_entries SET journal_date=? WHERE journal_id IN ({marks})",(str(new_date),*journal_ids))
+            c.execute(f"UPDATE journal_entries SET journal_date=? WHERE journal_id IN ({marks})",(str(new_date),*sorted(journal_ids)))
+
+        # The direct kayak workflow pays each captain immediately. When the
+        # operation date is corrected, move only those linked cash vouchers that
+        # were paid on the original operation date, plus their posted journals.
+        payment_ids=[]
+        payment_journal_ids=[]
+        if correct_journal:
+            payment_rows=c.execute("""SELECT payment_id,payment_date FROM captain_payments
+                WHERE revenue_id=? AND wage_type='KAYAK_DAILY'
+                  AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=captain_payments.payment_id)
+                ORDER BY payment_id""",(int(revenue_id),)).fetchall()
+            for payment in payment_rows:
+                payment_id=int(payment['payment_id'])
+                if str(payment['payment_date'])==old_date:
+                    c.execute("UPDATE captain_payments SET payment_date=? WHERE payment_id=?",(str(new_date),payment_id))
+                    payment_ids.append(payment_id)
+                    payment_journals=c.execute("""SELECT journal_id FROM journal_entries
+                        WHERE transaction_type='KAYAK_WAGE_SETTLEMENT' AND reference_id=? AND is_posted=1""",(payment_id,)).fetchall()
+                    for item in payment_journals:
+                        journal_id=int(item['journal_id'])
+                        c.execute("UPDATE journal_entries SET journal_date=? WHERE journal_id=?",(str(new_date),journal_id))
+                        payment_journal_ids.append(journal_id)
+                        journal_ids.add(journal_id)
+
+        # A rate date is the operational date on this assignment. It follows
+        # the revenue operation date regardless of whether the user elected
+        # to move the accounting journal headers.
+        c.execute("""UPDATE kayak_operation_captains SET rate_date=?
+            WHERE revenue_id=? AND (rate_date IS NULL OR rate_date='' OR rate_date=?)""",
+            (str(new_date),int(revenue_id),old_date))
+
         revenue_columns={x[1] for x in c.execute("PRAGMA table_info(revenues)")}
         if "operation_date" in revenue_columns and str(revenue["operation_date"] or old_date)==old_date:
             c.execute("UPDATE revenues SET revenue_date=?,operation_date=? WHERE revenue_id=?",(str(new_date),str(new_date),int(revenue_id)))
         else:
             c.execute("UPDATE revenues SET revenue_date=? WHERE revenue_id=?",(str(new_date),int(revenue_id)))
         audit(c,user_id,"EDIT_REVENUE_DATE","revenues",int(revenue_id),
-              f"revenue_date: {old_date} -> {new_date}; journal_headers_updated_in_place={bool(correct_journal)}; journal_ids={journal_ids}")
+              f"revenue_date: {old_date} -> {new_date}; journal_headers_updated_in_place={bool(correct_journal)}; journal_ids={sorted(journal_ids)}; linked_kayak_payments_moved={payment_ids}")
         return {"revenue_id":int(revenue_id),"old_date":old_date,"new_date":str(new_date),
-                "reversal_journal_ids":[],"replacement_journal_ids":[],"updated_journal_ids":journal_ids,
-                "journal_corrected":bool(correct_journal)}
+                "reversal_journal_ids":[],"replacement_journal_ids":[],"updated_journal_ids":sorted(journal_ids),
+                "updated_payment_ids":payment_ids,"journal_corrected":bool(correct_journal)}
 
 
 def shift_kayak_captain_rate_day(from_date, to_date, user_id=None, path=DB_PATH):
-    """Move captain-rate dates and linked wage journal dates only; never change revenue dates."""
+    """Move kayak rate, linked immediate cash payment, and journal dates together."""
     try:
         old_day=date.fromisoformat(str(from_date)); new_day=date.fromisoformat(str(to_date))
     except (TypeError,ValueError):
@@ -3043,19 +3966,33 @@ def shift_kayak_captain_rate_day(from_date, to_date, user_id=None, path=DB_PATH)
         if "rate_date" not in cols:
             c.execute("ALTER TABLE kayak_operation_captains ADD COLUMN rate_date TEXT")
             c.execute("UPDATE kayak_operation_captains SET rate_date=(SELECT revenue_date FROM revenues WHERE revenues.revenue_id=kayak_operation_captains.revenue_id) WHERE rate_date IS NULL OR TRIM(rate_date)=''")
-        rows=c.execute("""SELECT k.assignment_id,k.revenue_id,k.wage_journal_id,k.rate_date
+        rows=c.execute("""SELECT k.assignment_id,k.revenue_id,k.captain_id,k.wage_journal_id,k.rate_date
             FROM kayak_operation_captains k WHERE COALESCE(k.rate_date,(SELECT r.revenue_date FROM revenues r WHERE r.revenue_id=k.revenue_id))=?
             ORDER BY k.assignment_id""",(old_day.isoformat(),)).fetchall()
         if not rows:
             raise ValueError("لا توجد سجلات ريت كباتن بهذا التاريخ.")
-        journal_ids=[int(r["wage_journal_id"]) for r in rows if r["wage_journal_id"] is not None]
+        journal_ids=set()
         for r in rows:
             c.execute("UPDATE kayak_operation_captains SET rate_date=? WHERE assignment_id=?",(new_day.isoformat(),int(r["assignment_id"])))
             if r["wage_journal_id"] is not None:
                 c.execute("UPDATE journal_entries SET journal_date=? WHERE journal_id=? AND is_posted=1 AND transaction_type='KAYAK_WAGE_ACCRUAL'",(new_day.isoformat(),int(r["wage_journal_id"])))
+                journal_ids.add(int(r["wage_journal_id"]))
+            linked_payments=c.execute("""SELECT payment_id FROM captain_payments
+                WHERE revenue_id=? AND captain_id=? AND wage_type='KAYAK_DAILY'
+                  AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=captain_payments.payment_id)""",
+                (int(r["revenue_id"]),int(r["captain_id"]))).fetchall()
+            for payment in linked_payments:
+                payment_id=int(payment["payment_id"])
+                c.execute("UPDATE captain_payments SET payment_date=? WHERE payment_id=?",(new_day.isoformat(),payment_id))
+                linked_journals=c.execute("""SELECT journal_id FROM journal_entries
+                    WHERE transaction_type='KAYAK_WAGE_SETTLEMENT' AND reference_id=? AND is_posted=1""",(payment_id,)).fetchall()
+                for journal in linked_journals:
+                    jid=int(journal["journal_id"])
+                    c.execute("UPDATE journal_entries SET journal_date=? WHERE journal_id=?",(new_day.isoformat(),jid))
+                    journal_ids.add(jid)
             audit(c,user_id,"SHIFT_KAYAK_CAPTAIN_RATE_DATE","kayak_operation_captains",int(r["assignment_id"]),
-                  f"rate_date {old_day.isoformat()}->{new_day.isoformat()}; revenue_date_unchanged; journal_updated_in_place")
-        return {"from_date":old_day.isoformat(),"to_date":new_day.isoformat(),"operations":len({int(r['revenue_id']) for r in rows}),
+                  f"rate_date {old_day.isoformat()}->{new_day.isoformat()}; linked instant payment and journal dates updated; revenue_date unchanged")
+        return {"from_date":old_day.isoformat(),"to_date":new_day.isoformat(),"operations":len({int(r["revenue_id"]) for r in rows}),
                 "assignments":len(rows),"journals_updated":len(journal_ids)}
 
 
@@ -3125,8 +4062,109 @@ def correct_kayak_captain_rate(assignment_id, new_captain_id, new_rate, correcti
                 "old_captain_id":int(row['captain_id']),"new_captain_id":int(new_captain_id),
                 "journal_id":updated_journal_id,"journal_updated":bool(payment),"payment_id":updated_payment_id,"date":correction_iso}
 
+def _kayak_legacy_paid_wage_expenses(date_from, date_to, path=DB_PATH):
+    """Safely classify old 5101 expense rows without adding a duplicate to operation rates.
+
+    New kayak rates are paid with the operation and are the primary source. A legacy
+    5101 expense is included only on a date with no kayak operation-rate assignment and
+    no KAYAK_DAILY cash payment record. Overlapping legacy rows remain visible as
+    review-only evidence and are not added a second time.
+    """
+    if str(date_from) > str(date_to):
+        raise ValueError("تاريخ بداية الأجور يجب ألا يتجاوز تاريخ نهايتها.")
+    included_by_day={}
+    included_total=0.0
+    excluded_total=0.0
+    with get_connection(path) as c:
+        rows=c.execute("""SELECT e.expense_id,e.expense_date,e.amount
+            FROM expenses e
+            WHERE e.expense_account_code='5101'
+              AND date(e.expense_date) BETWEEN date(?) AND date(?)
+              AND NOT EXISTS(SELECT 1 FROM captain_payments p WHERE p.expense_id=e.expense_id)
+            ORDER BY date(e.expense_date),e.expense_id""",(date_from,date_to)).fetchall()
+        for row in rows:
+            day=str(row["expense_date"] or "")[:10]
+            amount=round(float(row["amount"] or 0),2)
+            has_operation=c.execute("""SELECT 1 FROM kayak_operation_captains k
+                JOIN revenues r ON r.revenue_id=k.revenue_id
+                WHERE date(COALESCE(k.rate_date,r.operation_date,r.revenue_date))=date(?) LIMIT 1""",(day,)).fetchone()
+            has_daily_payment=c.execute("""SELECT 1 FROM captain_payments p
+                WHERE p.wage_type='KAYAK_DAILY' AND date(p.payment_date)=date(?)
+                  AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id)
+                LIMIT 1""",(day,)).fetchone()
+            if has_operation or has_daily_payment:
+                excluded_total+=amount
+                continue
+            included_total+=amount
+            included_by_day[day]=round(included_by_day.get(day,0.0)+amount,2)
+    return {"included_total":round(included_total,2),"excluded_total":round(excluded_total,2),
+            "by_day":included_by_day}
+
+
+def _kayak_paid_wages_by_day(date_from, date_to, path=DB_PATH):
+    """Return paid kayak wages by accounting day without counting duplicate vouchers.
+
+    Every operation assignment is paid on its operation date. An explicitly-linked
+    voucher is only evidence of that payment when captain/revenue/amount match.
+    Unlinked legacy vouchers are matched one-to-one by captain/date/amount; any
+    unmatched amount (including another payout on the same day) remains included.
+    Legacy 5101 expenses are added only on days not already covered by an operation
+    or KAYAK_DAILY cash payment.
+    """
+    if str(date_from) > str(date_to):
+        raise ValueError("تاريخ بداية الأجور يجب ألا يتجاوز تاريخ نهايتها.")
+    by_day={}
+    with get_connection(path) as c:
+        operations=c.execute("""SELECT k.captain_id,k.revenue_id,
+                ROUND(COALESCE(k.rate,0),2) amount,
+                date(COALESCE(k.rate_date,r.operation_date,r.revenue_date)) operation_day
+            FROM kayak_operation_captains k JOIN revenues r ON r.revenue_id=k.revenue_id
+            WHERE date(COALESCE(k.rate_date,r.operation_date,r.revenue_date)) BETWEEN date(?) AND date(?)
+            ORDER BY operation_day,k.assignment_id""",(date_from,date_to)).fetchall()
+        payments=c.execute("""SELECT p.payment_id,p.captain_id,p.revenue_id,
+                ROUND(COALESCE(p.amount,0),2) amount,date(p.payment_date) payment_day
+            FROM captain_payments p WHERE p.wage_type='KAYAK_DAILY'
+              AND date(p.payment_date) BETWEEN date(?) AND date(?)
+              AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id)
+            ORDER BY date(p.payment_date),p.payment_id""",(date_from,date_to)).fetchall()
+    operation_counts={}
+    for operation in operations:
+        day=str(operation['operation_day'] or '')
+        amount=round(float(operation['amount'] or 0),2)
+        if day:
+            by_day[day]=round(by_day.get(day,0.0)+amount,2)
+        key=(int(operation['captain_id']),day,amount)
+        operation_counts[key]=operation_counts.get(key,0)+1
+
+    unlinked_groups={}
+    for payment in payments:
+        amount=round(float(payment['amount'] or 0),2)
+        day=str(payment['payment_day'] or '')
+        if payment['revenue_id'] is not None:
+            linked=any(int(op['captain_id'])==int(payment['captain_id'])
+                and int(op['revenue_id'])==int(payment['revenue_id'])
+                and abs(round(float(op['amount'] or 0),2)-amount)<0.005 for op in operations)
+            if not linked and day:
+                by_day[day]=round(by_day.get(day,0.0)+amount,2)
+        else:
+            key=(int(payment['captain_id']),day,amount)
+            unlinked_groups.setdefault(key,[]).append(payment)
+    for key,group in unlinked_groups.items():
+        duplicate_count=min(len(group),operation_counts.get(key,0))
+        for payment in group[duplicate_count:]:
+            day=str(payment['payment_day'] or '')
+            if day:
+                amount=round(float(payment['amount'] or 0),2)
+                by_day[day]=round(by_day.get(day,0.0)+amount,2)
+
+    legacy=_kayak_legacy_paid_wage_expenses(date_from,date_to,path)
+    for day,amount in legacy['by_day'].items():
+        by_day[day]=round(by_day.get(day,0.0)+float(amount or 0),2)
+    return {day:round(amount,2) for day,amount in by_day.items()}
+
+
 def kayak_net_revenue_report(date_from, date_to, owner_share_percent=None, path=DB_PATH, operated_boats=None, operating_days=None):
-    """Read-only kayak P&L; owner allocation uses cash revenue, user-entered operated boats and operating days."""
+    """Read-only kayak P&L using total revenue across all collection methods and reconciled paid wages."""
     if date_from > date_to: raise ValueError("تاريخ بداية الفترة يجب ألا يتجاوز تاريخ نهايتها.")
     if owner_share_percent is None:
         with get_connection(path) as settings_conn:
@@ -3137,40 +4175,47 @@ def kayak_net_revenue_report(date_from, date_to, owner_share_percent=None, path=
     pct=float(owner_share_percent)
     if pct<0 or pct>100: raise ValueError("نسبة أصحاب المراكب يجب أن تكون بين صفر و100.")
     with get_connection(path) as c:
-        gross=float(c.execute("""SELECT COALESCE(SUM(r.cash_amount),0) FROM revenues r
+        gross=float(c.execute("""SELECT COALESCE(SUM(r.total_amount),0) FROM revenues r
             JOIN activities a ON a.activity_id=r.activity_id
-            WHERE UPPER(a.activity_name)='KAYAKING' AND r.revenue_date BETWEEN ? AND ?""",(date_from,date_to)).fetchone()[0] or 0)
+            WHERE UPPER(a.activity_name)='KAYAKING' AND COALESCE(r.is_cancelled,0)=0
+              AND date(COALESCE(r.operation_date,r.revenue_date)) BETWEEN date(?) AND date(?)""",(date_from,date_to)).fetchone()[0] or 0)
+        refunds=float(c.execute("""SELECT COALESCE(SUM(f.amount),0) FROM refunds f
+            JOIN revenues r ON r.revenue_id=f.source_id
+            WHERE f.source_type='REVENUE' AND r.activity_id IN (
+                SELECT activity_id FROM activities WHERE UPPER(activity_name)='KAYAKING')
+              AND date(f.refund_date) BETWEEN date(?) AND date(?)""",(date_from,date_to)).fetchone()[0] or 0)
         # Direct activity expenses are separate from wages. Wage-account records with no
         # activity_id are still picked up below as legacy kayak wage expenses.
         expense=float(c.execute("""SELECT COALESCE(SUM(e.amount),0) FROM expenses e
             JOIN activities a ON a.activity_id=e.activity_id
-            WHERE e.expense_date BETWEEN ? AND ? AND UPPER(a.activity_name)='KAYAKING'
+            WHERE COALESCE(e.is_cancelled,0)=0 AND date(e.expense_date) BETWEEN date(?) AND date(?) AND UPPER(a.activity_name)='KAYAKING'
               AND COALESCE(e.expense_account_code,'')<>'5101'""",(date_from,date_to)).fetchone()[0] or 0)
         unallocated_expenses=float(c.execute("""SELECT COALESCE(SUM(e.amount),0) FROM expenses e
-            WHERE e.expense_date BETWEEN ? AND ? AND e.activity_id IS NULL
+            WHERE COALESCE(e.is_cancelled,0)=0 AND e.expense_date BETWEEN ? AND ? AND e.activity_id IS NULL
               AND COALESCE(e.expense_account_code,'') NOT IN ('5101','5102')""",(date_from,date_to)).fetchone()[0] or 0)
-        accrued_wages=float(c.execute("""SELECT COALESCE(SUM(p.amount),0) FROM captain_payments p
-            WHERE p.wage_type='KAYAK_DAILY' AND p.payment_date BETWEEN ? AND ?
-              AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id)""",(date_from,date_to)).fetchone()[0] or 0)
-        # Historical direct-expense wage records not linked to captain_payments are
-        # included once; linked expenses are represented by their payment record.
-        legacy_paid_wages=float(c.execute("""SELECT COALESCE(SUM(e.amount),0) FROM expenses e
-            WHERE e.expense_date BETWEEN ? AND ? AND e.expense_account_code='5101'
-              AND NOT EXISTS(SELECT 1 FROM captain_payments p WHERE p.expense_id=e.expense_id)""",(date_from,date_to)).fetchone()[0] or 0)
+        # Use the same canonical paid-wage reconciliation as the captain payroll
+        # report: operation rates are paid immediately, matching vouchers are only
+        # evidence (never a second wage), unmatched historical KAYAK_DAILY cash
+        # vouchers are included, and legacy 5101 expenses are included only when
+        # no operation/payment already covers that date.
+        wage_summary=captain_wage_period_summary(date_from,date_to,path)
+        paid_kayak_wages=float(wage_summary["totals"]["kayak_paid"])
+        legacy_wage_breakdown=_kayak_legacy_paid_wage_expenses(date_from,date_to,path)
+        legacy_paid_wages=float(legacy_wage_breakdown["included_total"])
         operations=int(c.execute("""SELECT COUNT(*) FROM revenues r JOIN activities a ON a.activity_id=r.activity_id
-            WHERE UPPER(a.activity_name)='KAYAKING' AND r.revenue_date BETWEEN ? AND ?""",(date_from,date_to)).fetchone()[0])
+            WHERE UPPER(a.activity_name)='KAYAKING' AND COALESCE(r.is_cancelled,0)=0 AND date(COALESCE(r.operation_date,r.revenue_date)) BETWEEN date(?) AND date(?)""",(date_from,date_to)).fetchone()[0])
         boat_units=int(c.execute("""SELECT COALESCE(SUM(
                 CASE WHEN COALESCE(p.kayak_count,0)>0 THEN p.kayak_count ELSE 0 END
                 + COALESCE(p.external_boats_count,0)),0)
             FROM revenues r JOIN activities a ON a.activity_id=r.activity_id
             LEFT JOIN operation_permits p ON p.reservation_id=r.reservation_id
-            WHERE UPPER(a.activity_name)='KAYAKING' AND r.revenue_date BETWEEN ? AND ?""",(date_from,date_to)).fetchone()[0] or 0)
+            WHERE UPPER(a.activity_name)='KAYAKING' AND COALESCE(r.is_cancelled,0)=0 AND date(COALESCE(r.operation_date,r.revenue_date)) BETWEEN date(?) AND date(?)""",(date_from,date_to)).fetchone()[0] or 0)
         unallocated=int(c.execute("""SELECT COUNT(*) FROM revenues r JOIN activities a ON a.activity_id=r.activity_id
             LEFT JOIN operation_permits p ON p.reservation_id=r.reservation_id
-            WHERE UPPER(a.activity_name)='KAYAKING' AND r.revenue_date BETWEEN ? AND ?
+            WHERE UPPER(a.activity_name)='KAYAKING' AND COALESCE(r.is_cancelled,0)=0 AND date(COALESCE(r.operation_date,r.revenue_date)) BETWEEN date(?) AND date(?)
               AND COALESCE(p.kayak_count,0)<=0""",(date_from,date_to)).fetchone()[0] or 0)
-    wage=round(accrued_wages+legacy_paid_wages,2)
-    net=round(gross-expense-wage,2)
+    wage=round(paid_kayak_wages,2)
+    net=round(gross-refunds-expense-wage,2)
     if operated_boats is not None:
         operated_boats=int(operated_boats)
         if operated_boats < 0 or operated_boats > 17:
@@ -3187,12 +4232,13 @@ def kayak_net_revenue_report(date_from, date_to, owner_share_percent=None, path=
     net_per_boat=round(net/divisor,2) if divisor else None
     owner_share_per_boat=round(max(0,net_per_boat or 0)*pct/100,2) if divisor else None
     owners_total_due=round((owner_share_per_boat or 0)*divisor,2) if manual_allocation else round(max(0,net)*pct/100,2)
-    allocation_note=(f"تم اعتماد {allocation_boats} مركبًا مشغلًا من أصل 17 و{allocation_days} يوم تشغيل وفق الإدخال؛ نصيب المركب عن يوم التشغيل = صافي الإيراد النقدي ÷ (المراكب المشغلة × أيام التشغيل).")
+    allocation_note=(f"تم اعتماد {allocation_boats} مركبًا مشغلًا من أصل 17 و{allocation_days} يوم تشغيل وفق الإدخال؛ نصيب المركب عن يوم التشغيل = صافي الإيراد بعد الأجور والتكاليف ÷ (المراكب المشغلة × أيام التشغيل).")
     if not divisor:
         allocation_note="أدخل عدد المراكب المشغلة من أصل 17 وعدد أيام التشغيل لإتمام توزيع الحصة."
-    return {"date_from":date_from,"date_to":date_to,"gross_revenue":round(gross,2),"operating_expenses":round(expense,2),
+    return {"date_from":date_from,"date_to":date_to,"gross_revenue":round(gross,2),"refunds_amount":round(refunds,2),"operating_expenses":round(expense,2),
         "unallocated_expenses":round(unallocated_expenses,2),
-        "captain_wages_separate":wage,"captain_wages_accrued":round(accrued_wages,2),
+        "captain_wages_separate":wage,"captain_wages_accrued":0.0,
+        "captain_wages_paid":wage,"captain_wages_legacy_review_only":round(legacy_wage_breakdown["excluded_total"],2),
         "captain_wages_legacy_paid":round(legacy_paid_wages,2),"net_revenue":net,"owner_share_percent":pct,
         "owners_total_due":owners_total_due,"operations_count":operations,
         "kayak_units":boat_units,"boat_units_operated":allocation_boats,"operating_days":allocation_days,
@@ -3203,49 +4249,75 @@ def kayak_net_revenue_report(date_from, date_to, owner_share_percent=None, path=
 
 
 def rowing_net_revenue_report(date_from, date_to, path=DB_PATH):
-    """Read-only rowing P&L: session and subscription revenue less direct costs and captain rates."""
+    """Rowing P&L: direct/one-session income plus multi-session subscriptions less monthly paid wages.
+
+    One-session plan sales are classified as session income (401); packages with
+    more than one session are classified as subscriptions (404). Captain monthly
+    wages are deducted once, on the actual cash payment date.
+    """
     if date_from > date_to:
         raise ValueError("تاريخ بداية الفترة يجب ألا يتجاوز تاريخ نهايتها.")
     with get_connection(path) as c:
         activity = c.execute("SELECT activity_id FROM activities WHERE UPPER(activity_name)='ROWING' LIMIT 1").fetchone()
         activity_id = int(activity["activity_id"]) if activity else -1
-        session_revenue = float(c.execute("SELECT COALESCE(SUM(total_amount),0) FROM revenues WHERE activity_id=? AND revenue_date BETWEEN ? AND ?",
-                                          (activity_id,date_from,date_to)).fetchone()[0] or 0)
-        subscriptions = float(c.execute("SELECT COALESCE(SUM(amount),0) FROM subscription_sales WHERE sale_date BETWEEN ? AND ?",
-                                        (date_from,date_to)).fetchone()[0] or 0)
-        direct_expenses = float(c.execute("""SELECT COALESCE(SUM(amount),0) FROM expenses
-            WHERE activity_id=? AND expense_date BETWEEN ? AND ? AND COALESCE(expense_account_code,'')<>'5102'""",
+        direct_session_revenue = float(c.execute("""SELECT COALESCE(SUM(total_amount),0) FROM revenues
+            WHERE activity_id=? AND COALESCE(is_cancelled,0)=0 AND date(COALESCE(operation_date,revenue_date)) BETWEEN date(?) AND date(?)""",
             (activity_id,date_from,date_to)).fetchone()[0] or 0)
-        # Captain rates on sessions are operational statistics only. P&L includes
-        # cash-paid captain payments by their actual payment date, plus standalone
-        # legacy expense rows that are not linked to a captain payment.
-        paid_wages = float(c.execute("""SELECT COALESCE(SUM(p.amount),0) FROM captain_payments p
-            WHERE p.wage_type='ROWING_MONTHLY' AND p.payment_date BETWEEN ? AND ?
+        one_session_sales = float(c.execute("""SELECT COALESCE(SUM(ss.amount),0) FROM subscription_sales ss
+            JOIN subscription_plans sp USING(plan_id) WHERE sp.sessions_count=1 AND COALESCE(ss.status,'ACTIVE')<>'CANCELLED'
+              AND date(ss.sale_date) BETWEEN date(?) AND date(?)""",(date_from,date_to)).fetchone()[0] or 0)
+        subscriptions = float(c.execute("""SELECT COALESCE(SUM(ss.amount),0) FROM subscription_sales ss
+            JOIN subscription_plans sp USING(plan_id) WHERE sp.sessions_count>1 AND COALESCE(ss.status,'ACTIVE')<>'CANCELLED'
+              AND date(ss.sale_date) BETWEEN date(?) AND date(?)""",(date_from,date_to)).fetchone()[0] or 0)
+        direct_expenses = float(c.execute("""SELECT COALESCE(SUM(amount),0) FROM expenses
+            WHERE activity_id=? AND COALESCE(is_cancelled,0)=0 AND date(expense_date) BETWEEN date(?) AND date(?)
+              AND COALESCE(expense_account_code,'')<>'5102'""",
+            (activity_id,date_from,date_to)).fetchone()[0] or 0)
+        paid_wages = 0.0
+        legacy_wages = 0.0
+        sessions = int(c.execute("SELECT COUNT(*) FROM rowing_sessions WHERE status='COMPLETED' AND date(session_date) BETWEEN date(?) AND date(?)",
+                                 (date_from,date_to)).fetchone()[0] or 0)
+        direct_session_count = int(c.execute("""SELECT COUNT(*) FROM revenues WHERE activity_id=?
+            AND date(COALESCE(operation_date,revenue_date)) BETWEEN date(?) AND date(?)""",
+            (activity_id,date_from,date_to)).fetchone()[0] or 0)
+        single_session_sales_count = int(c.execute("""SELECT COUNT(*) FROM subscription_sales ss
+            JOIN subscription_plans sp USING(plan_id) WHERE sp.sessions_count=1 AND COALESCE(ss.status,'ACTIVE')<>'CANCELLED'
+              AND date(ss.sale_date) BETWEEN date(?) AND date(?)""",(date_from,date_to)).fetchone()[0] or 0)
+        subscriptions_count = int(c.execute("""SELECT COUNT(*) FROM subscription_sales ss
+            JOIN subscription_plans sp USING(plan_id) WHERE sp.sessions_count>1 AND COALESCE(ss.status,'ACTIVE')<>'CANCELLED'
+              AND date(ss.sale_date) BETWEEN date(?) AND date(?)""",(date_from,date_to)).fetchone()[0] or 0)
+        unallocated_expenses = float(c.execute("""SELECT COALESCE(SUM(amount),0) FROM expenses
+            WHERE activity_id IS NULL AND COALESCE(is_cancelled,0)=0 AND date(expense_date) BETWEEN date(?) AND date(?)
+              AND COALESCE(expense_account_code,'') NOT IN ('5101','5102')""",(date_from,date_to)).fetchone()[0] or 0)
+    # This report is date-based: recognize rowing wages only on the actual
+    # cash payment date. captain_wage_period_summary is payroll-period based
+    # (payroll_period may point to an earlier month), so it must not be used
+    # here or a November payroll paid on Nov 7 would appear on Nov 3.
+    with get_connection(path) as c:
+        paid_wages=float(c.execute("""SELECT COALESCE(SUM(p.amount),0) FROM captain_payments p
+            WHERE p.wage_type='ROWING_MONTHLY' AND date(p.payment_date) BETWEEN date(?) AND date(?)
               AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id)""",
             (date_from,date_to)).fetchone()[0] or 0)
-        legacy_wages = float(c.execute("""SELECT COALESCE(SUM(e.amount),0) FROM expenses e
-            WHERE e.expense_account_code='5102' AND e.expense_date BETWEEN ? AND ?
+        legacy_wages=float(c.execute("""SELECT COALESCE(SUM(e.amount),0) FROM expenses e
+            WHERE e.expense_account_code='5102' AND date(e.expense_date) BETWEEN date(?) AND date(?)
               AND NOT EXISTS(SELECT 1 FROM captain_payments p WHERE p.expense_id=e.expense_id)""",
             (date_from,date_to)).fetchone()[0] or 0)
-        sessions = int(c.execute("SELECT COUNT(*) FROM rowing_sessions WHERE status='COMPLETED' AND session_date BETWEEN ? AND ?",
-                                 (date_from,date_to)).fetchone()[0] or 0)
-        subscriptions_count = int(c.execute("SELECT COUNT(*) FROM subscription_sales WHERE sale_date BETWEEN ? AND ?",
-                                            (date_from,date_to)).fetchone()[0] or 0)
-        unallocated_expenses = float(c.execute("""SELECT COALESCE(SUM(amount),0) FROM expenses
-            WHERE activity_id IS NULL AND expense_date BETWEEN ? AND ?
-              AND COALESCE(expense_account_code,'') NOT IN ('5101','5102')""",(date_from,date_to)).fetchone()[0] or 0)
-    revenue=round(session_revenue+subscriptions,2)
+    session_revenue=round(direct_session_revenue+one_session_sales,2)
+    gross=round(session_revenue+subscriptions,2)
     wages=round(paid_wages+legacy_wages,2)
     total_expenses=round(direct_expenses+wages,2)
-    return {"date_from":date_from,"date_to":date_to,"session_revenue":round(session_revenue,2),
-            "activity_revenue":round(session_revenue,2),
-            "subscription_revenue":round(subscriptions,2),"gross_revenue":revenue,
-            "operating_expenses":round(direct_expenses,2),"unallocated_expenses":round(unallocated_expenses,2),
-            "captain_wages_accrued":0.0, "captain_wages_operational_rate":0.0,
-            "captain_wages_paid":round(paid_wages,2),
-            "captain_wages_legacy_paid":round(legacy_wages,2),"captain_wages_manual_adjustment":0.0,"captain_wages_separate":wages,
-            "total_expenses":total_expenses,"net_revenue":round(revenue-total_expenses,2),
-            "sessions_count":sessions,"subscriptions_count":subscriptions_count}
+    return {"date_from":date_from,"date_to":date_to,"session_revenue":session_revenue,
+            "direct_session_revenue":round(direct_session_revenue,2),"single_session_sales_revenue":round(one_session_sales,2),
+            "activity_revenue":session_revenue,"subscription_revenue":round(subscriptions,2),
+            "gross_revenue":gross,"net_after_monthly_wages":round(gross-wages,2),"operating_expenses":round(direct_expenses,2),
+            "unallocated_expenses":round(unallocated_expenses,2),
+            "captain_wages_accrued":0.0,"captain_wages_operational_rate":0.0,
+            "captain_wages_paid":round(paid_wages,2),"captain_wages_legacy_paid":round(legacy_wages,2),
+            "captain_wages_monthly_paid":wages,"captain_wages_manual_adjustment":0.0,
+            "captain_wages_separate":wages,"total_expenses":total_expenses,
+            "net_revenue":round(gross-total_expenses,2),"sessions_count":sessions,
+            "direct_session_count":direct_session_count,"single_session_sales_count":single_session_sales_count,
+            "subscriptions_count":subscriptions_count}
 
 
 def daily_activity_net_report(activity_code, date_from, date_to, path=DB_PATH):
@@ -3257,8 +4329,11 @@ def daily_activity_net_report(activity_code, date_from, date_to, path=DB_PATH):
     if date_from > date_to:
         raise ValueError("تاريخ بداية الفترة يجب ألا يتجاوز تاريخ نهايتها.")
     daily={}
+    kayak_paid_by_day=(_kayak_paid_wages_by_day(date_from,date_to,path)
+                       if code=="KAYAKING" else {})
     def bucket(day):
-        return daily.setdefault(str(day), {"date":str(day),"revenue":0.0,"operating_expenses":0.0,"captain_wages":0.0,"net_revenue":0.0,"operations_count":0})
+        return daily.setdefault(str(day), {"date":str(day),"revenue":0.0,"session_revenue":0.0,"subscription_revenue":0.0,
+            "operating_expenses":0.0,"captain_wages":0.0,"net_revenue":0.0,"operations_count":0})
     with get_connection(path) as c:
         aliases={
             "KAYAKING":("KAYAKING",), "ROWING":("ROWING",),
@@ -3276,25 +4351,25 @@ def daily_activity_net_report(activity_code, date_from, date_to, path=DB_PATH):
         ).fetchone()
         aid=int(activity["activity_id"]) if activity else -1
         queries=[
-            ("SELECT date(COALESCE(operation_date,revenue_date)) d, SUM(total_amount) v, COUNT(*) n FROM revenues WHERE activity_id=? AND date(COALESCE(operation_date,revenue_date)) BETWEEN date(?) AND date(?) GROUP BY date(COALESCE(operation_date,revenue_date))",(aid,date_from,date_to),"revenue"),
-            ("SELECT expense_date d, SUM(amount) v FROM expenses WHERE activity_id=? AND date(expense_date) BETWEEN date(?) AND date(?) AND COALESCE(expense_account_code,'') NOT IN ('5101','5102') GROUP BY expense_date",(aid,date_from,date_to),"operating_expenses"),
+            ("SELECT date(COALESCE(operation_date,revenue_date)) d, SUM(total_amount) v, COUNT(*) n FROM revenues WHERE activity_id=? AND COALESCE(is_cancelled,0)=0 AND date(COALESCE(operation_date,revenue_date)) BETWEEN date(?) AND date(?) GROUP BY date(COALESCE(operation_date,revenue_date))",(aid,date_from,date_to),"session_revenue" if code=="ROWING" else "revenue"),
+            ("SELECT expense_date d, SUM(amount) v FROM expenses WHERE activity_id=? AND COALESCE(is_cancelled,0)=0 AND date(expense_date) BETWEEN date(?) AND date(?) AND COALESCE(expense_account_code,'') NOT IN ('5101','5102') GROUP BY expense_date",(aid,date_from,date_to),"operating_expenses"),
         ]
         if code=="ROWING":
             queries.extend([
-                ("SELECT sale_date d, SUM(amount) v, COUNT(*) n FROM subscription_sales WHERE date(sale_date) BETWEEN date(?) AND date(?) GROUP BY sale_date",(date_from,date_to),"subscription"),
+                ("SELECT ss.sale_date d, SUM(ss.amount) v, COUNT(*) n FROM subscription_sales ss JOIN subscription_plans sp USING(plan_id) WHERE sp.sessions_count=1 AND date(ss.sale_date) BETWEEN date(?) AND date(?) GROUP BY ss.sale_date",(date_from,date_to),"session_revenue"),
+                ("SELECT ss.sale_date d, SUM(ss.amount) v, COUNT(*) n FROM subscription_sales ss JOIN subscription_plans sp USING(plan_id) WHERE sp.sessions_count>1 AND date(ss.sale_date) BETWEEN date(?) AND date(?) GROUP BY ss.sale_date",(date_from,date_to),"subscription_revenue"),
                 ("SELECT payment_date d, SUM(amount) v, COUNT(*) n FROM captain_payments p WHERE wage_type='ROWING_MONTHLY' AND date(payment_date) BETWEEN date(?) AND date(?) AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id) GROUP BY payment_date",(date_from,date_to),"captain_wages"),
                 ("SELECT e.expense_date d, SUM(e.amount) v FROM expenses e WHERE e.expense_account_code='5102' AND date(e.expense_date) BETWEEN date(?) AND date(?) AND NOT EXISTS(SELECT 1 FROM captain_payments p WHERE p.expense_id=e.expense_id) GROUP BY e.expense_date",(date_from,date_to),"captain_wages"),
-            ])
-        elif code=="KAYAKING":
-            queries.extend([
-                ("SELECT p.payment_date d, SUM(p.amount) v, COUNT(*) n FROM captain_payments p WHERE p.wage_type='KAYAK_DAILY' AND date(p.payment_date) BETWEEN date(?) AND date(?) AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id) GROUP BY p.payment_date",(date_from,date_to),"captain_wages"),
-                ("SELECT e.expense_date d, SUM(e.amount) v FROM expenses e WHERE e.expense_account_code='5101' AND date(e.expense_date) BETWEEN date(?) AND date(?) AND NOT EXISTS(SELECT 1 FROM captain_payments p WHERE p.expense_id=e.expense_id) GROUP BY e.expense_date",(date_from,date_to),"captain_wages"),
             ])
         for sql,args,kind in queries:
             for row in c.execute(sql,args).fetchall():
                 item=bucket(row["d"])
-                if kind in ("revenue","subscription"):
+                if kind=="revenue":
                     item["revenue"] += float(row["v"] or 0)
+                elif kind=="session_revenue":
+                    value=float(row["v"] or 0); item["session_revenue"]+=value; item["revenue"]+=value
+                elif kind=="subscription_revenue":
+                    value=float(row["v"] or 0); item["subscription_revenue"]+=value; item["revenue"]+=value
                 elif kind=="operating_expenses":
                     item[kind] += float(row["v"] or 0)
                 elif kind=="captain_wages":
@@ -3303,6 +4378,11 @@ def daily_activity_net_report(activity_code, date_from, date_to, path=DB_PATH):
                     item["captain_wages"] += float(row["v"] or 0)
                 if "n" in row.keys():
                     item["operations_count"] += int(row["n"] or 0)
+    # Use the same reconciled, paid-wage-by-day source as captain payroll and
+    # the kayak owner settlement. This includes unmatched historical payouts,
+    # but never adds an operation-matched cash voucher for a second time.
+    for day,paid_wage in kayak_paid_by_day.items():
+        bucket(day)["captain_wages"]+=float(paid_wage or 0)
     result=[]
     for day in sorted(daily):
         item=daily[day]
@@ -3311,7 +4391,8 @@ def daily_activity_net_report(activity_code, date_from, date_to, path=DB_PATH):
             item[key]=round(item[key],2)
         result.append(item)
     return {"activity_code":code,"date_from":date_from,"date_to":date_to,"days":result,
-            "totals":{key:round(sum(x[key] for x in result),2) for key in ("revenue","operating_expenses","captain_wages","net_revenue")}}
+            "totals":{key:round(sum(x[key] for x in result),2) for key in
+                      ("revenue","session_revenue","subscription_revenue","operating_expenses","captain_wages","net_revenue")}}
 
 def activity_registration_report(activity_code, date_from, date_to, path=DB_PATH, date_basis="operation"):
     """Chronological register of transactions actually entered in a month, with operation and entry dates."""
@@ -3342,19 +4423,20 @@ def activity_registration_report(activity_code, date_from, date_to, path=DB_PATH
                 ORDER BY datetime(r.created_at) DESC,r.revenue_id DESC""",(activity_id,date_from,date_to)):
                 add("إيراد كاياك",r["revenue_date"],r["created_at"],f"REV-{r['revenue_id']}",r["description"],r["customer_name"],r["total_amount"])
             for r in c.execute(f"""SELECT k.assignment_id,k.rate,k.operation_type,k.participants,k.group_number,k.assignment_role,
-                    r.revenue_date,k.created_at AS assignment_created_at,r.created_at AS revenue_created_at,c.captain_name
+                    COALESCE(k.rate_date,r.operation_date,r.revenue_date) operation_date,
+                    k.created_at AS assignment_created_at,r.created_at AS revenue_created_at,c.captain_name,
+                    (SELECT MAX(p.payment_id) FROM captain_payments p
+                      WHERE p.revenue_id=k.revenue_id AND p.captain_id=k.captain_id
+                        AND p.wage_type='KAYAK_DAILY'
+                        AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id)) payment_id
                 FROM kayak_operation_captains k JOIN revenues r ON r.revenue_id=k.revenue_id
                 JOIN captains c ON c.captain_id=k.captain_id
-                WHERE r.activity_id=? AND date(r.revenue_date) BETWEEN date(?) AND date(?)
+                WHERE r.activity_id=? AND date(COALESCE(k.rate_date,r.operation_date,r.revenue_date)) BETWEEN date(?) AND date(?)
                 ORDER BY datetime(COALESCE(k.created_at,r.created_at)) DESC,k.assignment_id DESC""",(activity_id,date_from,date_to)):
                 detail=f"{r['operation_type']} | أفراد {r['participants']} | مجموعة {r['group_number']}"
-                add("استحقاق أجر كابتن كاياك",r["revenue_date"],r["assignment_created_at"] or r["revenue_created_at"],
-                    f"KAYAK-WAGE-{r['assignment_id']}",detail,r["captain_name"],r["rate"])
-            for r in c.execute(f"""SELECT p.payment_id,p.payment_date,p.created_at,p.amount,p.notes,c.captain_name
-                FROM captain_payments p JOIN captains c ON c.captain_id=p.captain_id
-                WHERE p.wage_type='KAYAK_DAILY' AND {entry_filter('p','payment_date')} AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id)
-                ORDER BY datetime(p.created_at) DESC,p.payment_id DESC""",(date_from,date_to)):
-                add("صرف أجر كابتن كاياك",r["payment_date"],r["created_at"],f"PAY-{r['payment_id']}",r["notes"],r["captain_name"],r["amount"])
+                payment_ref=f" | سند PAY-{r['payment_id']}" if r['payment_id'] else " | مدفوع فور التشغيل"
+                add("صرف أجر كابتن كاياك فور التشغيل",r["operation_date"],r["assignment_created_at"] or r["revenue_created_at"],
+                    f"KAYAK-WAGE-{r['assignment_id']}{payment_ref}",detail,r["captain_name"],r["rate"])
         else:
             for r in c.execute(f"""SELECT r.revenue_id,r.revenue_date,r.created_at,r.description,r.customer_name,r.total_amount
                 FROM revenues r WHERE r.activity_id=? AND {entry_filter('r','revenue_date')}
@@ -3380,16 +4462,16 @@ def activity_registration_report(activity_code, date_from, date_to, path=DB_PATH
                 add("صرف أجر كابتن تجديف",r["payment_date"],r["created_at"],f"PAY-{r['payment_id']}",r["notes"],r["captain_name"],r["amount"])
     rows.sort(key=lambda r:(str(r["registered_at"] or ""),str(r["reference"])),reverse=True)
     revenue_types={"إيراد كاياك","إيراد تجديف","بيع اشتراك تجديف"}
-    wage_types={"استحقاق أجر كابتن كاياك","سيشن تجديف / استحقاق أجر"}
+    wage_types={"سيشن تجديف / استحقاق أجر"}
     revenues=[r for r in rows if r["record_type"] in revenue_types]
     wages=[r for r in rows if r["record_type"] in wage_types]
     payouts=[r for r in rows if str(r["record_type"]).startswith("صرف أجر")]
     return {"activity_code":code,"date_from":date_from,"date_to":date_to,"date_basis":basis,"rows":rows,
             "record_count":len(rows),"revenue_total":round(sum(r["amount"] for r in revenues),2),
-            "wage_accrual_total":round(sum(r["amount"] for r in wages),2),
+            "wage_accrual_total":0.0 if code=="KAYAKING" else round(sum(r["amount"] for r in wages),2),
             "wage_paid_total":round(sum(r["amount"] for r in payouts),2),
             "last_revenue":revenues[0] if revenues else None,
-            "last_wage_accrual":wages[0] if wages else None,
+            "last_wage_accrual":None if code=="KAYAKING" else (wages[0] if wages else None),
             "last_wage_payment":payouts[0] if payouts else None}
 
 
@@ -3440,9 +4522,17 @@ def monthly_activity_registry(activity_code, date_from, date_to, path=DB_PATH, d
                 accruals.append(item)
             pay_filter=period("p","payment_date")
             rows=c.execute(f"""SELECT p.payment_id,p.payment_date,p.created_at,p.created_at AS recorded_at,p.captain_id,c.captain_name,
-                    p.wage_type,p.amount,p.notes
+                    p.wage_type,p.amount,p.notes,p.revenue_id
                 FROM captain_payments p JOIN captains c ON c.captain_id=p.captain_id
-                WHERE p.wage_type='KAYAK_DAILY' AND {pay_filter} AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id)
+                WHERE p.wage_type='KAYAK_DAILY' AND {pay_filter}
+                  AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id)
+                  AND NOT EXISTS(
+                    SELECT 1 FROM kayak_operation_captains k JOIN revenues r ON r.revenue_id=k.revenue_id
+                    WHERE k.captain_id=p.captain_id
+                      AND abs(round(COALESCE(k.rate,0),2)-round(COALESCE(p.amount,0),2)) < 0.005
+                      AND ( (p.revenue_id IS NOT NULL AND k.revenue_id=p.revenue_id)
+                         OR (p.revenue_id IS NULL AND date(COALESCE(k.rate_date,r.operation_date,r.revenue_date))=date(p.payment_date)) )
+                  )
                 ORDER BY datetime(p.created_at) DESC,p.payment_id DESC""",(date_from,date_to)).fetchall()
             payments=[stamped(r,"payment_date") for r in rows]
         else:
@@ -3516,23 +4606,34 @@ def add_captain_payment(data, user_id, path=DB_PATH):
             month_end = date.fromordinal(next_month.toordinal() - 1)
             month_start = pay_date.replace(day=1).isoformat()
             month_end_text = month_end.isoformat()
-            # Historical monthly payroll can be entered later; payment_date remains the actual accounting date.
+            payroll_period = str(data.get("payroll_period") or pay_date.strftime("%Y-%m")).strip()
+            try:
+                period_start = date.fromisoformat(payroll_period + "-01")
+            except ValueError:
+                raise ValueError("شهر الأجر غير صحيح؛ أدخل الشهر بصيغة YYYY-MM مثل 2026-05.")
+            if len(payroll_period) != 7 or period_start.strftime("%Y-%m") != payroll_period:
+                raise ValueError("شهر الأجر غير صحيح؛ أدخل الشهر بصيغة YYYY-MM مثل 2026-05.")
+            period_next = date(period_start.year + (1 if period_start.month == 12 else 0), 1 if period_start.month == 12 else period_start.month + 1, 1)
+            payroll_start = period_start.isoformat()
+            payroll_end = date.fromordinal(period_next.toordinal() - 1).isoformat()
+            # Duplicate protection is keyed to the wage month, not the cash date.
+            # Thus May wages paid in June do not block June wages paid later.
             related_ids=[int(captain["captain_id"])] + [int(r[0]) for r in c.execute("SELECT alias_captain_id FROM captain_aliases WHERE canonical_captain_id=?",(int(captain["captain_id"]),)).fetchall()]
             marks=','.join('?' for _ in related_ids)
             existing = int(c.execute(f"""SELECT COUNT(*) FROM captain_payments
                 WHERE captain_id IN ({marks}) AND wage_type='ROWING_MONTHLY'
-                  AND payment_date BETWEEN ? AND ?
+                  AND COALESCE(payroll_period,substr(payment_date,1,7))=?
                   AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=captain_payments.payment_id)""",
-                (*related_ids, month_start, month_end_text)).fetchone()[0] or 0)
+                (*related_ids, payroll_period)).fetchone()[0] or 0)
             if existing:
                 raise ValueError("تم تسجيل تسوية أجر التجديف لهذا الكابتن في الشهر بالفعل؛ لا يسمح النظام بدفعة شهرية ثانية.")
             accrued = round(float(c.execute("""SELECT COALESCE(SUM(captain_rate),0) FROM rowing_sessions
                 WHERE captain_id=? AND status='COMPLETED' AND session_date BETWEEN ? AND ?""",
-                (captain["captain_id"], month_start, month_end_text)).fetchone()[0] or 0), 2)
+                (captain["captain_id"], payroll_start, payroll_end)).fetchone()[0] or 0), 2)
             # The approved monthly amount may be entered manually when historical session rates are missing.
             accrued = round(float(c.execute(f"""SELECT COALESCE(SUM(captain_rate),0) FROM rowing_sessions
                 WHERE captain_id IN ({marks}) AND status='COMPLETED' AND session_date BETWEEN ? AND ?""",
-                (*related_ids, month_start, month_end_text)).fetchone()[0] or 0),2)
+                (*related_ids, payroll_start, payroll_end)).fetchone()[0] or 0),2)
             # The monthly operational rate is the amount to be paid at month end.
             # It is a payroll tracking total, NOT a posted liability. When session
             # rates exist, require the cash payout to match that total exactly.
@@ -3553,9 +4654,9 @@ def add_captain_payment(data, user_id, path=DB_PATH):
                  'صرف أجور كباتن التجديف الشهرية نقدًا - ' + captain['captain_name'],
                  amount, amount, user_id))
             expense_id = expense_cur.lastrowid
-            cur = c.execute("""INSERT INTO captain_payments(payment_date,captain_id,wage_type,amount,expense_id,notes,created_by,payment_account_code)
-                VALUES(?,?,?,?,?,?,?,?)""", (payment_date, captain["captain_id"], wage_type, amount,
-                expense_id, data.get("notes", ""), user_id, "101"))
+            cur = c.execute("""INSERT INTO captain_payments(payment_date,captain_id,wage_type,amount,expense_id,notes,created_by,payment_account_code,payroll_period)
+                VALUES(?,?,?,?,?,?,?,?,?)""", (payment_date, captain["captain_id"], wage_type, amount,
+                expense_id, data.get("notes", ""), user_id, "101", payroll_period))
             pid = cur.lastrowid
             # User-approved policy: every entered rowing wage is already paid in full.
             # Record one cash expense entry only; never accrue to account 205 and settle later.
@@ -3564,61 +4665,41 @@ def add_captain_payment(data, user_id, path=DB_PATH):
                 [("5102", amount, 0), ("101", 0, amount)], user_id)
 
         elif wage_type == "KAYAK_DAILY":
-            accrued = round(float(c.execute("""SELECT COALESCE(SUM(k.rate),0)
+            # Ordinary kayak wages are created automatically with each operation.
+            # This entry point is reserved for replacing a payout that was formally
+            # cancelled; it must point to a same-day operation whose wage is currently
+            # unpaid. It can never create a free-standing or late kayak wage.
+            requested_revenue_id=data.get("revenue_id")
+            outstanding=c.execute("""SELECT k.revenue_id,ROUND(k.rate,2) AS rate,
+                    date(COALESCE(k.rate_date,r.operation_date,r.revenue_date)) AS operation_day
                 FROM kayak_operation_captains k JOIN revenues r ON r.revenue_id=k.revenue_id
-                WHERE k.captain_id=? AND date(r.revenue_date)=date(?)""",
-                (captain["captain_id"], payment_date)).fetchone()[0] or 0), 2)
-            already_paid = int(c.execute("""SELECT COUNT(*) FROM captain_payments
-                WHERE captain_id=? AND wage_type='KAYAK_DAILY' AND payment_date=?\n                  AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=captain_payments.payment_id)""",
-                (captain["captain_id"], payment_date)).fetchone()[0] or 0)
-            if already_paid:
-                raise ValueError("سبق صرف أجر هذا الكابتن عن تشغيل الكاياك في هذا اليوم؛ لا يسمح بصرفه مرتين.")
-
-            if accrued > 0:
-                if abs(amount - accrued) > 0.009:
-                    raise ValueError(f"يجب صرف كامل ريت الكابتن المستحق في نفس يوم التشغيل ({accrued:.2f} جنيه).")
-                cur = c.execute("""INSERT INTO captain_payments(payment_date,captain_id,wage_type,amount,notes,created_by,payment_account_code)
-                    VALUES(?,?,?,?,?,?,?)""", (payment_date, captain["captain_id"], wage_type, amount,
-                    data.get("notes", ""), user_id, "101"))
-                pid = cur.lastrowid
-                post_journal(c, payment_date, "KAYAK_WAGE_SETTLEMENT", pid,
-                    "صرف ريت كابتن كاياك اليومي نقدًا - " + captain["captain_name"],
-                    [("5101", amount, 0), ("101", 0, amount)], user_id)
-            else:
-                # Do not let a missing same-day rate hide an unpaid earlier operation.
-                overdue = c.execute("""SELECT r.revenue_date,ROUND(SUM(k.rate),2) accrued,
-                    ROUND(COALESCE((SELECT SUM(p.amount) FROM captain_payments p
-                      WHERE p.captain_id=? AND p.wage_type='KAYAK_DAILY'
-                        AND p.payment_date=r.revenue_date),0),2) paid
-                    FROM kayak_operation_captains k JOIN revenues r ON r.revenue_id=k.revenue_id
-                    WHERE k.captain_id=? AND r.revenue_date<?
-                    GROUP BY r.revenue_date
-                    HAVING SUM(k.rate)-COALESCE((SELECT SUM(p.amount) FROM captain_payments p
-                      WHERE p.captain_id=? AND p.wage_type='KAYAK_DAILY'
-                        AND p.payment_date=r.revenue_date),0)>0.009
-                    ORDER BY r.revenue_date LIMIT 1""",
-                    (captain["captain_id"], captain["captain_id"], payment_date, captain["captain_id"])).fetchone()
-                if overdue:
-                    raise ValueError(f"يوجد ريت كاياك غير مصروف بتاريخ {overdue['revenue_date']}؛ يجب صرفه في نفس يوم التشغيل، ولا يجوز ترحيله إلى تاريخ آخر.")
-                unassigned = c.execute("""SELECT r.revenue_id FROM revenues r JOIN activities a USING(activity_id)
-                    WHERE date(r.revenue_date)=date(?) AND UPPER(a.activity_name)='KAYAKING'
-                      AND NOT EXISTS(SELECT 1 FROM kayak_operation_captains k WHERE k.revenue_id=r.revenue_id)
-                    LIMIT 1""", (payment_date,)).fetchone()
-                if unassigned:
-                    raise ValueError(f"سجل ريت الكباتن لعملية الكاياك رقم {unassigned['revenue_id']} أولًا، ثم سجل الصرف النقدي في نفس اليوم.")
-                # Compatibility for a direct same-day daily wage where the legacy
-                # operation had no revenue/rate assignment in the historical workflow.
-                split = (amount, 0, 0, 0)
-                expcur = c.execute("""INSERT INTO expenses(expense_date,description,amount,cash_amount,bank_amount,vodafone_amount,other_bank_amount,expense_account_code,main_category_id,sub_category_id,created_by)
-                    VALUES(?,?,?,?,?,?,?,?,1,1,?)""",
-                    (payment_date, "أجر كابتن كاياك يومي نقدي", amount, *split, "5101", user_id))
-                eid = expcur.lastrowid
-                cur = c.execute("""INSERT INTO captain_payments(payment_date,captain_id,wage_type,amount,expense_id,notes,created_by,payment_account_code)
-                    VALUES(?,?,?,?,?,?,?,?)""", (payment_date, captain["captain_id"], wage_type, amount,
-                    eid, data.get("notes", ""), user_id, "101"))
-                pid = cur.lastrowid
-                post_journal(c, payment_date, "CAPTAIN_WAGE", pid,
-                    "أجر كابتن كاياك يومي نقدي", [("5101", amount, 0), ("101", 0, amount)], user_id)
+                WHERE k.captain_id=?
+                  AND date(COALESCE(k.rate_date,r.operation_date,r.revenue_date))=date(?)
+                  AND NOT EXISTS(SELECT 1 FROM captain_payments p
+                      WHERE p.revenue_id=k.revenue_id AND p.captain_id=k.captain_id
+                        AND p.wage_type='KAYAK_DAILY'
+                        AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id))
+                ORDER BY k.assignment_id""", (int(captain["captain_id"]), payment_date)).fetchall()
+            if requested_revenue_id not in (None, ""):
+                outstanding=[row for row in outstanding if int(row["revenue_id"])==int(requested_revenue_id)]
+            if not outstanding:
+                raise ValueError("لا يوجد ريت كاياك غير مدفوع لهذا الكابتن في تاريخ العملية المحدد؛ أجر الكاياك يُصرف تلقائيًا فور التشغيل ولا يجوز تسجيل صرف مستقل أو متأخر.")
+            if len(outstanding)>1:
+                raise ValueError("لدى الكابتن أكثر من عملية غير مدفوعة في هذا اليوم؛ حدد رقم عملية الإيراد لإعادة صرف ريت العملية الملغاة.")
+            operation=outstanding[0]
+            expected=round(float(operation["rate"] or 0),2)
+            if abs(amount-expected)>0.009:
+                raise ValueError(f"مبلغ إعادة الصرف يجب أن يساوي ريت العملية غير المدفوع ({expected:.2f} جنيه).")
+            linked_revenue_id=int(operation["revenue_id"])
+            cur=c.execute("""INSERT INTO captain_payments
+                (payment_date,captain_id,wage_type,amount,notes,created_by,payment_account_code,revenue_id)
+                VALUES(?,?,?,?,?,?,?,?)""", (payment_date,int(captain["captain_id"]),wage_type,
+                amount,data.get("notes", "") or "إعادة صرف بعد إلغاء سند مرتبط بعملية كاياك",
+                user_id,"101",linked_revenue_id))
+            pid=cur.lastrowid
+            post_journal(c,payment_date,"KAYAK_WAGE_SETTLEMENT",pid,
+                "إعادة صرف ريت كابتن كاياك فور التشغيل بعد إلغاء السند السابق - "+captain["captain_name"],
+                [("5101",amount,0),("101",0,amount)],user_id)
         else:
             raise ValueError("نوع الأجر غير معروف. اختر أجر كاياك يومي أو أجر تجديف شهري.")
 
@@ -3844,9 +4925,10 @@ def rowing_monthly_report(month_start, month_end, path=DB_PATH):
                 sessions+=int(stats['sessions'] or 0); participants+=int(stats['participants'] or 0)
                 duration+=int(stats['duration_minutes'] or 0); accrued+=float(stats['accrued_amount'] or 0)
                 paid+=float(c.execute(f"""SELECT COALESCE(SUM(amount),0) FROM captain_payments
-                    WHERE captain_id IN ({marks}) AND wage_type='ROWING_MONTHLY' AND payment_date BETWEEN ? AND ?
+                    WHERE captain_id IN ({marks}) AND wage_type='ROWING_MONTHLY'
+                    AND COALESCE(payroll_period,substr(payment_date,1,7))=?
                     AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=captain_payments.payment_id)""",
-                    (*ids,d1,d2)).fetchone()[0] or 0)
+                    (*ids,d1[:7])).fetchone()[0] or 0)
             if sessions or paid:
                 result.append({'captain_id':int(captain['captain_id']),'captain_name':captain['captain_name'],
                     'sessions':sessions,'participants':participants,'duration_minutes':duration,
@@ -3857,7 +4939,13 @@ def rowing_monthly_report(month_start, month_end, path=DB_PATH):
         return result
 
 def captain_wage_period_summary(date_from, date_to, path=DB_PATH):
-    """Per-canonical-captain kayak daily and rowing monthly accrual/payment summary."""
+    """Per-canonical-captain paid wage summary with one-to-one exact voucher matching.
+
+    Kayak operation rates are treated as paid immediately. Legacy cash vouchers are
+    suppressed only when they can be paired to one operation for the same captain,
+    date and amount (or the same revenue/captain/amount when revenue_id is present).
+    Independent vouchers, including a different amount on the same day, remain paid.
+    """
     if str(date_from)>str(date_to):
         raise ValueError("تاريخ بداية تقرير أجور الكباتن يجب ألا يتجاوز تاريخ نهايته.")
     kayak=[]
@@ -3866,23 +4954,83 @@ def captain_wage_period_summary(date_from, date_to, path=DB_PATH):
             WHERE cp.is_active=1 AND cp.captain_id NOT IN (SELECT alias_captain_id FROM captain_aliases)
             ORDER BY cp.captain_name""").fetchall()
         for captain in captains:
-            ids=[int(captain['captain_id'])]+[int(r[0]) for r in c.execute(
-                "SELECT alias_captain_id FROM captain_aliases WHERE canonical_captain_id=?",(int(captain['captain_id']),)).fetchall()]
+            canonical_id=int(captain['captain_id'])
+            ids=[canonical_id]+[int(r[0]) for r in c.execute(
+                "SELECT alias_captain_id FROM captain_aliases WHERE canonical_captain_id=?",(canonical_id,)).fetchall()]
             marks=','.join('?' for _ in ids)
-            ops=c.execute(f"""SELECT COUNT(*),COALESCE(SUM(k.rate),0) FROM kayak_operation_captains k
-                JOIN revenues r ON r.revenue_id=k.revenue_id WHERE k.captain_id IN ({marks})
-                AND COALESCE(k.rate_date,r.revenue_date) BETWEEN ? AND ?""",(*ids,date_from,date_to)).fetchone()
-            payments=c.execute(f"""SELECT COALESCE(SUM(amount),0),MAX(payment_date) FROM captain_payments
-                WHERE captain_id IN ({marks}) AND wage_type='KAYAK_DAILY' AND payment_date BETWEEN ? AND ?
-                AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=captain_payments.payment_id)""",
-                (*ids,date_from,date_to)).fetchone()
-            if int(ops[0] or 0) or float(payments[0] or 0):
-                accrued=round(float(ops[1] or 0),2); paid=round(float(payments[0] or 0),2)
-                kayak.append({'captain_id':int(captain['captain_id']),'captain_name':captain['captain_name'],
-                    'activity':'الكاياك','operations':int(ops[0] or 0),'accrued_amount':accrued,
-                    'paid_amount':paid,'remaining_amount':round(max(0.0,accrued-paid),2),
-                    'payment_status':'مدفوع بالكامل' if paid+0.009>=accrued and accrued>0 else ('لا يوجد ريت مسجل' if accrued<=0 else 'متبقي للصرف النقدي'),
-                    'last_payment_date':payments[1]})
+            operations=c.execute(f"""SELECT k.assignment_id,k.captain_id,k.revenue_id,
+                    ROUND(COALESCE(k.rate,0),2) AS amount,
+                    date(COALESCE(k.rate_date,r.operation_date,r.revenue_date)) AS operation_day
+                FROM kayak_operation_captains k JOIN revenues r ON r.revenue_id=k.revenue_id
+                WHERE k.captain_id IN ({marks})
+                  AND date(COALESCE(k.rate_date,r.operation_date,r.revenue_date)) BETWEEN date(?) AND date(?)
+                ORDER BY operation_day,k.assignment_id""",(*ids,date_from,date_to)).fetchall()
+            payments=c.execute(f"""SELECT p.payment_id,p.captain_id,p.revenue_id,
+                    ROUND(COALESCE(p.amount,0),2) AS amount,date(p.payment_date) AS payment_day
+                FROM captain_payments p
+                WHERE p.captain_id IN ({marks}) AND p.wage_type='KAYAK_DAILY'
+                  AND date(p.payment_date) BETWEEN date(?) AND date(?)
+                  AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id)
+                ORDER BY date(p.payment_date),p.payment_id""",(*ids,date_from,date_to)).fetchall()
+
+            # Explicitly linked vouchers are evidence for an operation and are never
+            # added on top of its rate. Older vouchers without revenue_id are paired
+            # one-to-one by exact captain + operation day + amount. A separate payment
+            # on the same day with a different amount remains included.
+            standalone_amount=0.0
+            standalone_dates=[]
+            standalone_payment_count=0
+            unlinked_groups={}
+            for payment in payments:
+                amount=round(float(payment['amount'] or 0),2)
+                if payment['revenue_id'] is not None:
+                    linked=any(
+                        int(operation['captain_id'])==int(payment['captain_id'])
+                        and int(operation['revenue_id'])==int(payment['revenue_id'])
+                        and abs(float(operation['amount'])-amount)<0.005
+                        for operation in operations
+                    )
+                    if not linked:
+                        standalone_amount+=amount
+                        standalone_payment_count+=1
+                        if payment['payment_day']:
+                            standalone_dates.append(str(payment['payment_day']))
+                else:
+                    key=(int(payment['captain_id']),str(payment['payment_day']),amount)
+                    unlinked_groups.setdefault(key,[]).append(payment)
+            operation_counts={}
+            for operation in operations:
+                key=(int(operation['captain_id']),str(operation['operation_day']),round(float(operation['amount'] or 0),2))
+                operation_counts[key]=operation_counts.get(key,0)+1
+            for key,group in unlinked_groups.items():
+                duplicate_count=min(len(group),operation_counts.get(key,0))
+                for payment in group[duplicate_count:]:
+                    standalone_amount+=float(payment['amount'] or 0)
+                    standalone_payment_count+=1
+                    if payment['payment_day']:
+                        standalone_dates.append(str(payment['payment_day']))
+
+            operation_count=len(operations)
+            operation_paid=round(sum(float(row['amount'] or 0) for row in operations),2)
+            standalone=round(standalone_amount,2)
+            paid=round(operation_paid+standalone,2)
+            if operation_count or standalone:
+                last_pay=max(standalone_dates + ([str(date_to)] if operation_paid>0 else []),default=None)
+                kayak.append({'captain_id':canonical_id,'captain_name':captain['captain_name'],
+                    'activity':'الكاياك','operations':operation_count,'accrued_amount':operation_paid,
+                    'paid_amount':paid,'remaining_amount':0.0,
+                    'standalone_payments':standalone_payment_count,
+                    'standalone_paid_amount':standalone,
+                    'payment_status':'مدفوع فورًا مع التشغيل' if operation_count else 'صرف نقدي تاريخي مسجل',
+                    'last_payment_date':last_pay})
+    legacy_wage_breakdown=_kayak_legacy_paid_wage_expenses(date_from,date_to,path)
+    if float(legacy_wage_breakdown["included_total"])>0:
+        latest_legacy_day=max(legacy_wage_breakdown["by_day"],default=None)
+        kayak.append({'captain_id':None,'captain_name':'مصروفات أجور كاياك تاريخية غير موزعة',
+            'activity':'الكاياك','operations':0,'accrued_amount':0.0,
+            'paid_amount':round(float(legacy_wage_breakdown["included_total"]),2),'remaining_amount':0.0,
+            'payment_status':'مصروف نقدي تاريخي منفصل دون ريت في اليوم نفسه',
+            'last_payment_date':latest_legacy_day})
     rowing=[]
     for row in rowing_monthly_report(date_from,date_to,path):
         item=dict(row); item['activity']='التجديف'; item['operations']=int(item.get('sessions',0) or 0)
@@ -3895,15 +5043,144 @@ def captain_wage_period_summary(date_from, date_to, path=DB_PATH):
                 AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=captain_payments.payment_id)""",
                 (*ids,date_from,date_to)).fetchone()[0]
         rowing.append(item)
+    # Include independent historical rowing wage cash expenses (5102) unless linked to a voucher.
+    with get_connection(path) as c:
+        legacy_rowing=c.execute("""SELECT COALESCE(SUM(e.amount),0) total,COUNT(*) cnt,MAX(e.expense_date) last_day
+            FROM expenses e WHERE e.expense_account_code='5102' AND date(e.expense_date) BETWEEN date(?) AND date(?)
+              AND NOT EXISTS(SELECT 1 FROM captain_payments p WHERE p.expense_id=e.expense_id)""",
+            (date_from,date_to)).fetchone()
+    legacy_rowing_amount=round(float(legacy_rowing['total'] or 0),2)
+    if legacy_rowing_amount>0:
+        rowing.append({'captain_id':None,'captain_name':'مدفوعات أجور تجديف تاريخية غير موزعة',
+            'activity':'التجديف','operations':0,'sessions':0,'accrued_amount':0.0,
+            'paid_amount':legacy_rowing_amount,'remaining_amount':0.0,
+            'payment_count':int(legacy_rowing['cnt'] or 0),'payment_status':'صرف نقدي تاريخي مستقل',
+            'last_payment_date':legacy_rowing['last_day']})
     rows=kayak+rowing
     totals={'accrued_amount':round(sum(float(r['accrued_amount']) for r in rows),2),
         'paid_amount':round(sum(float(r['paid_amount']) for r in rows),2),
         'remaining_amount':round(sum(float(r['remaining_amount']) for r in rows),2),
         'kayak_accrued':round(sum(float(r['accrued_amount']) for r in kayak),2),
         'kayak_paid':round(sum(float(r['paid_amount']) for r in kayak),2),
+        'kayak_legacy_paid':round(float(legacy_wage_breakdown['included_total']),2),
         'rowing_accrued':round(sum(float(r['accrued_amount']) for r in rowing),2),
-        'rowing_paid':round(sum(float(r['paid_amount']) for r in rowing),2)}
+        'rowing_paid':round(sum(float(r['paid_amount']) for r in rowing),2),
+        'rowing_legacy_paid':legacy_rowing_amount}
     return {'rows':rows,'kayak':kayak,'rowing':rowing,'totals':totals}
+
+
+
+def all_wages_period_report(date_from, date_to, path=DB_PATH):
+    """Consolidated wage register by source: captains, staff payroll and other labor expenses.
+
+    The source sections remain separate to prevent accidental double counting between
+    cash captain payments, staff payroll payments, and manually recorded labor invoices.
+    """
+    if str(date_from)>str(date_to):
+        raise ValueError("تاريخ بداية تقرير الأجور يجب ألا يتجاوز تاريخ نهايته.")
+    captain_report=captain_wage_period_summary(date_from,date_to,path)
+    # Advances paid to captains during the selected payroll period are pulled
+    # automatically into the wage report; repayments reduce the outstanding advance.
+    with get_connection(path) as c:
+        known_captains={str(x.get("captain_name")) for x in captain_report["rows"]}
+        advance_captains=c.execute("""SELECT DISTINCT a.beneficiary_name FROM staff_advances a
+            WHERE a.beneficiary_type='كابتن' AND date(a.advance_date) BETWEEN date(?) AND date(?)""",
+            (date_from,date_to)).fetchall()
+        for advance_captain in advance_captains:
+            name=str(advance_captain["beneficiary_name"])
+            if name not in known_captains:
+                captain_report["rows"].append({"captain_id":None,"captain_name":name,"activity":"كابتن",
+                    "operations":0,"sessions":0,"participants":0,"accrued_amount":0.0,"paid_amount":0.0,
+                    "remaining_amount":0.0,"payment_status":"سلفة مسجلة — لا يوجد أجر مسجل بالفترة"})
+        for captain_row in captain_report["rows"]:
+            advance=c.execute("""SELECT COALESCE(SUM(a.amount
+                    - COALESCE((SELECT SUM(r.amount) FROM staff_advance_repayments r WHERE r.advance_id=a.advance_id AND date(r.repayment_date)<=date(?)),0)
+                    - COALESCE((SELECT SUM(o.amount) FROM staff_advance_offsets o WHERE o.advance_id=a.advance_id),0)),0)
+                FROM staff_advances a WHERE a.beneficiary_type='كابتن'
+                  AND a.beneficiary_name=? AND date(a.advance_date) BETWEEN date(?) AND date(?)""",
+                (date_to,captain_row["captain_name"],date_from,date_to)).fetchone()[0]
+            advance_amount=round(max(0.0,float(advance or 0)),2)
+            captain_row["advance_amount"]=advance_amount
+            captain_row["net_remaining_after_advances"]=round(max(0.0,float(captain_row.get("remaining_amount",0) or 0)-advance_amount),2)
+    staff_rows=[]
+    with get_connection(path) as c:
+        staff=c.execute("""SELECT l.line_id,l.payroll_id,s.full_name,s.staff_type,s.job_title,
+            p.period_from,p.period_to,l.net_amount,
+            COALESCE((SELECT SUM(x.amount) FROM staff_payroll_payments x
+                WHERE x.line_id=l.line_id AND date(x.payment_date) BETWEEN date(?) AND date(?)),0) paid_in_period
+            FROM staff_payroll_lines l JOIN staff_payroll_runs p USING(payroll_id)
+            JOIN staff_members s USING(staff_id)
+            WHERE p.status<>'ملغي' AND date(p.period_from)<=date(?) AND date(p.period_to)>=date(?)
+            ORDER BY s.staff_type,s.full_name,p.period_from""",
+            (date_from,date_to,date_to,date_from)).fetchall()
+        for row in staff:
+            item=dict(row); item['net_amount']=round(float(item['net_amount'] or 0),2)
+            item['paid_in_period']=round(float(item['paid_in_period'] or 0),2)
+            item['remaining_amount']=round(max(0,item['net_amount']-item['paid_in_period']),2)
+            staff_rows.append(item)
+        other=c.execute("""SELECT e.expense_id,e.expense_date,e.description,e.amount,e.expense_account_code,
+            COALESCE(m.main_category_name,'غير مصنف') main_name,
+            COALESCE(sc.sub_category_name,ec.category_name,'غير مصنف') sub_name
+            FROM expenses e LEFT JOIN expense_categories ec ON ec.category_id=e.category_id
+            LEFT JOIN expense_main_categories m ON m.main_category_id=COALESCE(e.main_category_id,ec.main_category_id)
+            LEFT JOIN expense_subcategories sc ON sc.sub_category_id=COALESCE(e.sub_category_id,ec.sub_category_id)
+            WHERE date(e.expense_date) BETWEEN date(?) AND date(?)
+              AND COALESCE(e.expense_account_code,'') NOT IN ('5101','5102')
+              AND (COALESCE(e.expense_account_code,'') IN ('5103','5104','5105','5106')
+                OR lower(COALESCE(m.main_category_name,'')) LIKE '%أجور%'
+                OR lower(COALESCE(m.main_category_name,'')) LIKE '%مرتبات%'
+                OR lower(COALESCE(m.main_category_name,'')) LIKE '%عمالة%'
+                OR lower(COALESCE(sc.sub_category_name,ec.category_name,'')) LIKE '%أجور%'
+                OR lower(COALESCE(sc.sub_category_name,ec.category_name,'')) LIKE '%عمالة%'
+                OR lower(COALESCE(sc.sub_category_name,ec.category_name,'')) LIKE '%نظافة%'
+                OR lower(COALESCE(sc.sub_category_name,ec.category_name,'')) LIKE '%مصنعية%'
+                OR lower(COALESCE(sc.sub_category_name,ec.category_name,'')) LIKE '%ورشة%')
+            ORDER BY date(e.expense_date),e.expense_id""",(date_from,date_to)).fetchall()
+        other_rows=[dict(r) for r in other]
+    for row in other_rows: row['amount']=round(float(row.get('amount') or 0),2)
+    captain_total=round(float(captain_report['totals']['paid_amount']),2)
+    staff_due=round(sum(r['net_amount'] for r in staff_rows),2)
+    staff_paid=round(sum(r['paid_in_period'] for r in staff_rows),2)
+    other_total=round(sum(r['amount'] for r in other_rows),2)
+    return {'date_from':date_from,'date_to':date_to,'captains':captain_report['rows'],
+        'captain_totals':captain_report['totals'],'staff':staff_rows,'other_labor_expenses':other_rows,
+        'totals':{'captain_paid':captain_total,'staff_due':staff_due,'staff_paid':staff_paid,
+                  'staff_remaining':round(max(0,staff_due-staff_paid),2),'other_labor_expenses':other_total}}
+
+
+def list_paid_kayak_captain_wages(date_from=None, date_to=None, path=DB_PATH):
+    """Return actual, non-cancelled and posted same-day kayak captain cash payments.
+
+    This is a payment register, not a liability-account reconciliation. Each row
+    represents a captain_payments voucher backed by a posted settlement journal.
+    """
+    for value in (date_from, date_to):
+        if value:
+            date.fromisoformat(str(value))
+    if date_from and date_to and str(date_from) > str(date_to):
+        raise ValueError("تاريخ بداية سجل الصرف يجب ألا يتجاوز تاريخ نهايته.")
+    where = ["p.wage_type='KAYAK_DAILY'", "p.amount>0",
+             "NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id)",
+             "EXISTS(SELECT 1 FROM journal_entries je WHERE je.transaction_type='KAYAK_WAGE_SETTLEMENT' AND je.reference_id=p.payment_id AND je.is_posted=1)"]
+    args=[]
+    if date_from:
+        where.append("date(p.payment_date)>=date(?)"); args.append(str(date_from))
+    if date_to:
+        where.append("date(p.payment_date)<=date(?)"); args.append(str(date_to))
+    with get_connection(path) as c:
+        rows=c.execute(f"""SELECT p.payment_id,p.payment_date,cp.captain_id,cp.captain_name,
+                    ROUND(p.amount,2) amount,p.revenue_id,p.notes,p.payment_account_code,
+                    (SELECT MIN(je.journal_id) FROM journal_entries je
+                      WHERE je.transaction_type='KAYAK_WAGE_SETTLEMENT' AND je.reference_id=p.payment_id AND je.is_posted=1) journal_id,
+                    COALESCE(r.operation_date,r.revenue_date) operation_date
+             FROM captain_payments p JOIN captains cp ON cp.captain_id=p.captain_id
+             LEFT JOIN revenues r ON r.revenue_id=p.revenue_id
+             WHERE {' AND '.join(where)}
+             ORDER BY date(p.payment_date),p.payment_id""",args).fetchall()
+        result=[dict(r) for r in rows]
+    return {"rows":result,"count":len(result),
+            "total":round(sum(float(r.get("amount") or 0) for r in result),2),
+            "date_from":date_from,"date_to":date_to}
 
 
 def captain_wage_legacy_account_reconciliation(date_from=None, date_to=None, path=DB_PATH):
@@ -3965,8 +5242,8 @@ def add_supplier(data,user_id,path=DB_PATH):
         exists=c.execute("SELECT supplier_id FROM suppliers WHERE LOWER(TRIM(supplier_name))=LOWER(TRIM(?))",(name,)).fetchone()
         if exists:
             raise ValueError("اسم المورد مسجل بالفعل.")
-        cur=c.execute("INSERT INTO suppliers(supplier_name,phone,email,tax_number,address,notes,created_by) VALUES(?,?,?,?,?,?,?)",
-            (name,data.get("phone"),data.get("email"),data.get("tax_number"),data.get("address"),data.get("notes"),user_id))
+        cur=c.execute("INSERT INTO suppliers(supplier_name,phone,email,national_id,tax_number,address,notes,created_by) VALUES(?,?,?,?,?,?,?,?)",
+            (name,data.get("phone"),data.get("email"),str(data.get("national_id") or "").strip() or None,data.get("tax_number"),data.get("address"),data.get("notes"),user_id))
         sid=cur.lastrowid
         audit(c,user_id,"CREATE","suppliers",sid,name)
         return sid
@@ -4089,9 +5366,9 @@ def add_staff_member(data,user_id,path=DB_PATH):
     wage=float(data.get("agreed_wage") or 0)
     if wage<0: raise ValueError("الأجر المتفق عليه لا يمكن أن يكون سالباً.")
     with get_connection(path) as c:
-        cur=c.execute("""INSERT INTO staff_members(full_name,staff_type,job_title,wage_type,agreed_wage,phone,start_date,notes,created_by)
-          VALUES(?,?,?,?,?,?,?,?,?)""",(name,data["staff_type"],job,data["wage_type"],wage,
-          str(data.get("phone") or "").strip(),data.get("start_date"),str(data.get("notes") or "").strip(),user_id))
+        cur=c.execute("""INSERT INTO staff_members(full_name,staff_type,job_title,wage_type,agreed_wage,phone,national_id,start_date,notes,created_by)
+          VALUES(?,?,?,?,?,?,?,?,?,?)""",(name,data["staff_type"],job,data["wage_type"],wage,
+          str(data.get("phone") or "").strip(),str(data.get("national_id") or "").strip() or None,data.get("start_date"),str(data.get("notes") or "").strip(),user_id))
         audit(c,user_id,"CREATE","staff_members",cur.lastrowid)
         return int(cur.lastrowid)
 
@@ -4102,7 +5379,7 @@ def list_staff_members(path=DB_PATH,active_only=False):
 
 
 def update_staff_member(staff_id, data, user_id, path=DB_PATH):
-    allowed={"full_name","staff_type","job_title","wage_type","agreed_wage","phone","start_date","active","notes"}
+    allowed={"full_name","staff_type","job_title","wage_type","agreed_wage","phone","national_id","start_date","active","notes"}
     changes={k:v for k,v in data.items() if k in allowed}
     if not changes: raise ValueError("لا توجد بيانات قابلة للتعديل.")
     if "full_name" in changes and not str(changes["full_name"]).strip(): raise ValueError("اسم العامل مطلوب.")
@@ -4326,7 +5603,7 @@ def add_gratuity(data,user_id,path=DB_PATH):
     with get_connection(path) as c:
         c.execute("BEGIN IMMEDIATE")
         if not c.execute("SELECT 1 FROM accounts WHERE account_code='6210'").fetchone():
-            c.execute("INSERT INTO accounts(account_code,account_name,account_type) VALUES('6210','إكراميات نظير خدمات','EXPENSE')")
+            c.execute("INSERT INTO accounts(account_code,account_name,account_type,system_managed) VALUES('6210','إكراميات نظير خدمات','EXPENSE',1)")
         cur=c.execute("INSERT INTO gratuities(gratuity_date,beneficiary_type,beneficiary_name,service_description,customer_name,amount,payment_account_code,notes,created_by) VALUES(?,?,?,?,?,?,?,?,?)",
             (data["gratuity_date"],data["beneficiary_type"],data["beneficiary_name"],data["service_description"],data.get("customer_name"),amount,data["payment_account_code"],data.get("notes"),user_id))
         post_journal(c,data["gratuity_date"],"GRATUITY",cur.lastrowid,"إكرامية نظير خدمة - "+data["beneficiary_name"],[("6210",amount,0),(data["payment_account_code"],0,amount)],user_id)
@@ -4340,7 +5617,7 @@ def add_customer_commission(data,user_id,path=DB_PATH):
     with get_connection(path) as c:
         c.execute("BEGIN IMMEDIATE")
         if not c.execute("SELECT 1 FROM accounts WHERE account_code='6211'").fetchone():
-            c.execute("INSERT INTO accounts(account_code,account_name,account_type) VALUES('6211','عمولات اتفاقات العملاء','EXPENSE')")
+            c.execute("INSERT INTO accounts(account_code,account_name,account_type,system_managed) VALUES('6211','عمولات اتفاقات العملاء','EXPENSE',1)")
         cur=c.execute("INSERT INTO customer_commissions(commission_date,customer_name,beneficiary_name,collected_amount,commission_rate,commission_amount,payment_account_code,notes,created_by) VALUES(?,?,?,?,?,?,?,?,?)",
             (data["commission_date"],data["customer_name"],data["beneficiary_name"],collected,rate,commission,data["payment_account_code"],data.get("notes"),user_id))
         post_journal(c,data["commission_date"],"CUSTOMER_COMMISSION",cur.lastrowid,"عمولة اتفاق عميل - "+data["customer_name"],[("6211",commission,0),(data["payment_account_code"],0,commission)],user_id)
@@ -4425,7 +5702,11 @@ def add_refund(data,user_id,path=DB_PATH):
             source=c.execute("SELECT amount FROM subscription_sales WHERE sale_id=?",(data["source_id"],)).fetchone()
         if not source:
             raise ValueError("العملية الأصلية غير موجودة.")
-        refunded=c.execute("SELECT COALESCE(SUM(amount),0) FROM refunds WHERE source_type=? AND source_id=?",
+        refunded=c.execute("""SELECT COALESCE(SUM(r.amount),0)
+            FROM refunds r
+            WHERE r.source_type=? AND r.source_id=?
+              AND NOT EXISTS (SELECT 1 FROM financial_source_cancellations x
+                              WHERE x.source_type='REFUND' AND x.source_id=r.refund_id)""",
                            (data["source_type"],data["source_id"])).fetchone()[0]
         if amount+refunded>float(source["amount"])+0.009:
             raise ValueError("قيمة المردود تتجاوز المبلغ المحصل فعليًا بعد احتساب المردودات السابقة.")
@@ -4437,6 +5718,55 @@ def add_refund(data,user_id,path=DB_PATH):
         audit(c,user_id,"CREATE","refunds",rid)
         return rid
 
+
+
+def cancel_financial_source(source_type, source_id, reversal_date, reason, user_id, path=DB_PATH):
+    """Cancel a supported financial source by deactivating its original journal(s), never reversing them."""
+    maps={
+        "PLATFORM_SERVICE":("institutional_services","service_id",[("INSTITUTIONAL_SERVICE",None)]),
+        "PLATFORM_COLLECTION":("institutional_collections","collection_id",[("INSTITUTIONAL_COLLECTION",None)]),
+        "WAFFARHA_COLLECTION":("waffarha_collections","collection_id",[("WAFFARHA_COLLECTION",None),("WAFFARHA_RECOGNITION",None)]),
+        "TRANSFER":("account_transfers","transfer_id",[("TRANSFER",None)]),
+        "REFUND":("refunds","refund_id",[("REFUND",None)]),
+    }
+    if source_type not in maps: raise ValueError("نوع العملية لا يدعم الإلغاء المحاسبي من هذا المسار.")
+    if not str(reason or '').strip(): raise ValueError("سبب الإلغاء إلزامي.")
+    try: day=date.fromisoformat(str(reversal_date)).isoformat()
+    except Exception: raise ValueError("تاريخ الإلغاء غير صحيح؛ استخدم YYYY-MM-DD.")
+    table,pk,types=maps[source_type]; sid=int(source_id)
+    with get_connection(path) as c:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("CREATE TABLE IF NOT EXISTS financial_source_cancellations (cancellation_id INTEGER PRIMARY KEY AUTOINCREMENT, source_type TEXT NOT NULL, source_id INTEGER NOT NULL, reversal_date TEXT NOT NULL, reason TEXT NOT NULL, reversal_journals TEXT NOT NULL, created_by INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(source_type,source_id))")
+        if not c.execute(f"SELECT 1 FROM {table} WHERE {pk}=?",(sid,)).fetchone(): raise ValueError("العملية الأصلية غير موجودة.")
+        if c.execute("SELECT 1 FROM financial_source_cancellations WHERE source_type=? AND source_id=?",(source_type,sid)).fetchone(): raise ValueError("هذه العملية ملغاة بالفعل.")
+        if source_type == "PLATFORM_SERVICE":
+            active_child=c.execute("SELECT COUNT(*) FROM institutional_collections ic WHERE service_id=? AND NOT EXISTS (SELECT 1 FROM financial_source_cancellations x WHERE x.source_type='PLATFORM_COLLECTION' AND x.source_id=ic.collection_id)",(sid,)).fetchone()[0]
+            if active_child: raise ValueError("لا يمكن إلغاء خدمة المنصة قبل إلغاء التحصيلات التابعة لها.")
+        if source_type == "PLATFORM_COLLECTION":
+            parent=c.execute("SELECT service_id FROM institutional_collections WHERE collection_id=?",(sid,)).fetchone()
+            if parent and c.execute("SELECT 1 FROM financial_source_cancellations WHERE source_type='PLATFORM_SERVICE' AND source_id=?",(parent['service_id'],)).fetchone():
+                raise ValueError("الخدمة الأصلية ملغاة بالفعل؛ لا يمكن تعديل تحصيل تابع لها.")
+        if source_type == "WAFFARHA_COLLECTION":
+            parent=c.execute("SELECT revenue_id FROM waffarha_collections WHERE collection_id=?",(sid,)).fetchone()
+            if parent and parent['revenue_id'] is not None and c.execute("SELECT 1 FROM financial_source_cancellations WHERE source_type='REVENUE' AND source_id=?",(parent['revenue_id'],)).fetchone():
+                raise ValueError("الإيراد الأصلي ملغى؛ راجع تسوية الإيراد قبل إلغاء التحصيل.")
+        journals=[]
+        for ttype,_ in types:
+            journals.extend(int(r[0]) for r in c.execute("SELECT journal_id FROM journal_entries WHERE transaction_type=? AND reference_id=? AND is_posted=1 ORDER BY journal_id",(ttype,sid)).fetchall())
+        journals=list(dict.fromkeys(journals))
+        if not journals: raise ValueError("لم يتم العثور على قيود نشطة للعملية؛ أوقفنا الإلغاء حفاظاً على سلامة الدفاتر.")
+        for jid in journals:
+            original=c.execute("SELECT journal_date FROM journal_entries WHERE journal_id=?",(jid,)).fetchone()
+            if not original: raise ValueError(f"القيد الأصلي رقم {jid} غير موجود.")
+            if c.execute("SELECT 1 FROM accounting_periods WHERE status='CLOSED' AND date_from<=? AND date_to>=? LIMIT 1",(str(original['journal_date']),str(original['journal_date']))).fetchone():
+                raise ValueError("لا يمكن إلغاء قيد أصلي داخل فترة محاسبية مغلقة.")
+            period=c.execute("SELECT status FROM accounting_periods WHERE date_from<=? AND date_to>=? ORDER BY date_from DESC LIMIT 1",(day,day)).fetchone()
+            if period and period['status']=='CLOSED': raise ValueError("تاريخ الإلغاء يقع داخل فترة محاسبية مغلقة.")
+            c.execute("UPDATE journal_entries SET is_posted=0 WHERE journal_id=?",(jid,))
+            audit(c,user_id,"CANCEL_ORIGINAL_JOURNAL","journal_entries",jid,f"source={source_type}:{sid}; cancellation_date={day}; reason={reason}; no_reversal=true")
+        c.execute("INSERT INTO financial_source_cancellations(source_type,source_id,reversal_date,reason,reversal_journals,created_by) VALUES(?,?,?,?,?,?)",(source_type,sid,day,str(reason).strip(),'',user_id))
+        audit(c,user_id,"CANCEL_IN_PLACE",table,sid,f"original_journals={journals}; no_reversal=true; reason={reason}")
+        return {"source_type":source_type,"source_id":sid,"original_journal_ids":journals,"reversal_journals":[]}
 
 def add_maintenance_request(data,user_id,path=DB_PATH):
     amount=round(float(data.get("proposed_amount") or 0),2)
@@ -4717,11 +6047,106 @@ def _initialize_advanced_reports_schema(c):
         c.execute("ALTER TABLE party_transactions ADD COLUMN due_date TEXT")
         c.execute("UPDATE party_transactions SET due_date=transaction_date WHERE due_date IS NULL")
     c.execute("INSERT OR IGNORE INTO schema_migrations(migration_key) VALUES('stage285_advanced_reports')")
+    # Stage401: source-traceability fields for the reviewed fixed-asset import.
+    asset_cols={r[1] for r in c.execute("PRAGMA table_info(fixed_assets)")}
+    for col,definition in {
+        "import_source_row":"INTEGER",
+        "import_source_key":"TEXT",
+        "import_source_name":"TEXT",
+        "import_unit":"TEXT",
+        "import_unit_cost":"REAL",
+        "import_payment_date":"TEXT",
+        "import_check_number":"TEXT",
+        "ownership_status":"TEXT NOT NULL DEFAULT 'غير محدد بالمصدر'",
+        "review_status":"TEXT NOT NULL DEFAULT 'بانتظار المراجعة'",
+    }.items():
+        if col not in asset_cols:
+            c.execute(f"ALTER TABLE fixed_assets ADD COLUMN {col} {definition}")
+    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_fixed_assets_import_source_key ON fixed_assets(import_source_key) WHERE import_source_key IS NOT NULL")
+    c.executescript("""
+      CREATE TABLE IF NOT EXISTS asset_import_review(
+        review_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_key TEXT NOT NULL UNIQUE,
+        source_row INTEGER NOT NULL,
+        item_name TEXT NOT NULL, category TEXT, quantity REAL, unit TEXT,
+        unit_cost REAL, total_cost REAL, acquisition_date TEXT, payment_date TEXT,
+        check_number TEXT, ownership_status TEXT, review_status TEXT,
+        review_note TEXT, source_description TEXT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+    """)
+    # Import the 60 potential assets as non-capitalized review records. No GL entry,
+    # depreciation, ownership assumption, or quantity estimate is created.
+    stage401_assets = Path(__file__).resolve().parent.parent / "data" / "asset_inventory_stage401.json"
+    if stage401_assets.exists():
+        try:
+            for item in json.loads(stage401_assets.read_text(encoding="utf-8")):
+                source_row=item.get("source_row")
+                source_key=str(item.get("source_key") or "")
+                if source_row is None or not source_key:
+                    continue
+                existing=c.execute("SELECT asset_id FROM fixed_assets WHERE import_source_key=?",(source_key,)).fetchone()
+                if existing:
+                    continue
+                # Reuse a prior review-only import of the same source line when possible.
+                legacy=c.execute("""SELECT asset_id FROM fixed_assets
+                    WHERE asset_name=? COLLATE NOCASE AND acquisition_date IS ?
+                      AND ABS(COALESCE(acquisition_cost,0)-COALESCE(?,0))<0.01
+                      AND acquisition_journal_id IS NULL AND import_source_key IS NULL
+                    ORDER BY asset_id LIMIT 1""",
+                    (item["asset_name"],item.get("acquisition_date"),item.get("acquisition_cost"))).fetchone()
+                notes=("استيراد من كشف الأصول والمعدات المراجع. "
+                       "لا يوجد قيد محاسبي أو اعتماد ملكية تلقائي. "
+                       + str(item.get("review_note") or ""))
+                if legacy:
+                    c.execute("""UPDATE fixed_assets SET import_source_row=?,import_source_key=?,import_source_name=?,
+                        import_unit=?,import_unit_cost=?,import_payment_date=?,import_check_number=?,
+                        ownership_status=?,review_status=?,notes=? WHERE asset_id=?""",
+                        (source_row,source_key,"كشف_الأصول_والمعدات_منظم_ومراجع.xlsx",item.get("unit"),
+                         item.get("unit_cost"),item.get("payment_date"),item.get("check_number"),
+                         item.get("ownership_status") or "غير محدد بالمصدر",item.get("review_status") or "أصل/معدة محتملة",notes,legacy["asset_id"]))
+                else:
+                    code=f"OAR-IMPORT-{source_key}"
+                    c.execute("""INSERT OR IGNORE INTO fixed_assets
+                        (asset_code,asset_name,category,quantity,acquisition_date,acquisition_cost,
+                         asset_account_code,notes,is_active,import_source_row,import_source_key,import_source_name,
+                         import_unit,import_unit_cost,import_payment_date,import_check_number,
+                         ownership_status,review_status)
+                        VALUES(?,?,?,?,?,?,NULL,?,1,?,?,?,?,?,?,?,?,?)""",
+                        (code,item["asset_name"],item.get("category"),item.get("quantity") or 0,
+                         item.get("acquisition_date"),item.get("acquisition_cost"),notes,
+                         source_row,source_key,"كشف_الأصول_والمعدات_منظم_ومراجع.xlsx",item.get("unit"),
+                         item.get("unit_cost"),item.get("payment_date"),item.get("check_number"),
+                         item.get("ownership_status") or "غير محدد بالمصدر",item.get("review_status") or "أصل/معدة محتملة"))
+            c.execute("INSERT OR IGNORE INTO schema_migrations(migration_key) VALUES('stage401_asset_register_import')")
+        except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
+            # Keep startup safe; import can be rerun after correcting a malformed seed.
+            pass
+    # The other 44 lines are expense/repair/transport/supply candidates, not fixed assets.
+    # Preserve them in a separate review table rather than capitalizing them.
+    stage401_review = Path(__file__).resolve().parent.parent / "data" / "asset_inventory_nonasset_review_stage401.json"
+    if stage401_review.exists():
+        try:
+            for item in json.loads(stage401_review.read_text(encoding="utf-8")):
+                if item.get("source_row") is None or not item.get("source_key"): continue
+                c.execute("""INSERT OR IGNORE INTO asset_import_review
+                    (source_key,source_row,item_name,category,quantity,unit,unit_cost,total_cost,acquisition_date,
+                     payment_date,check_number,ownership_status,review_status,review_note,source_description)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (item["source_key"],item["source_row"],item["asset_name"],item.get("category"),item.get("quantity"),
+                     item.get("unit"),item.get("unit_cost"),item.get("acquisition_cost"),
+                     item.get("acquisition_date"),item.get("payment_date"),item.get("check_number"),
+                     item.get("ownership_status"),item.get("review_status"),item.get("review_note"),
+                     item.get("source_description")))
+            c.execute("INSERT OR IGNORE INTO schema_migrations(migration_key) VALUES('stage401_nonasset_review_import')")
+        except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
+            pass
+
     # Stage328: import the reviewed inventory list as UNPOSTED review records only.
     # These rows deliberately have no asset account and no journal link: ownership,
     # physical quantity and supporting documents must be verified before capitalization.
     seed_path = Path(__file__).resolve().parent.parent / "data" / "asset_inventory_review_seed.json"
-    if seed_path.exists():
+    if seed_path.exists() and not (Path(__file__).resolve().parent.parent / "data" / "asset_inventory_stage401.json").exists():
         try:
             inventory_seed = json.loads(seed_path.read_text(encoding="utf-8"))
             for item in inventory_seed:
@@ -4729,9 +6154,18 @@ def _initialize_advanced_reports_schema(c):
                     (asset_code,asset_name,category,quantity,acquisition_date,acquisition_cost,
                      useful_life_months,asset_account_code,notes,is_active)
                     VALUES(?,?,?,?,?,?,NULL,NULL,?,1)""",
-                    (item["asset_code"],item["asset_name"],item["category"],0,
+                    (item["asset_code"],item["asset_name"],item["category"],float(item.get("quantity") or 0),
                      item["acquisition_date"],item["acquisition_cost"],item["notes"]))
+            # Stage376: enrich existing review-only rows with explicitly stated quantities.
+            # Do not overwrite a quantity already physically verified by academy staff.
+            for item in inventory_seed:
+                quantity=float(item.get("quantity") or 0)
+                if quantity>0:
+                    c.execute("""UPDATE fixed_assets SET quantity=?,notes=?
+                        WHERE asset_code=? AND COALESCE(quantity,0)=0 AND acquisition_journal_id IS NULL""",
+                        (quantity,item.get("notes") or "",item["asset_code"]))
             c.execute("INSERT OR IGNORE INTO schema_migrations(migration_key) VALUES('stage328_asset_inventory_review_import')")
+            c.execute("INSERT OR IGNORE INTO schema_migrations(migration_key) VALUES('stage376_asset_inventory_quantity_review')")
         except (OSError, ValueError, KeyError, TypeError):
             # Never prevent the application from opening because a review seed is unavailable.
             pass
@@ -4965,7 +6399,9 @@ def fixed_asset_statistics(as_of_date=None, path=DB_PATH):
     except Exception:
         raise ValueError("تاريخ الإحصائية غير صحيح.")
     with get_connection(path) as c:
-        assets = [dict(r) for r in c.execute("SELECT * FROM fixed_assets WHERE is_active=1 ORDER BY category,asset_name,asset_id")]
+        assets = [dict(r) for r in c.execute("SELECT * FROM fixed_assets WHERE is_active=1 AND asset_account_code IS NOT NULL ORDER BY category,asset_name,asset_id")]
+        review_assets = [dict(r) for r in c.execute("""SELECT * FROM fixed_assets WHERE is_active=1
+            AND asset_account_code IS NULL ORDER BY acquisition_date,asset_name,asset_id""")]
         disposed_count = int(c.execute("SELECT COUNT(*) FROM fixed_asset_disposals").fetchone()[0])
         equipment = [dict(r) for r in c.execute("SELECT equipment_id,equipment_name,quantity,unit,condition_status,notes FROM equipment_inventory ORDER BY equipment_name")]
         custody = [dict(r) for r in c.execute("""SELECT custody_id,item_name,owner_name,category,quantity,received_date,location,condition,status
@@ -4974,13 +6410,19 @@ def fixed_asset_statistics(as_of_date=None, path=DB_PATH):
             COUNT(*) asset_count,ROUND(SUM(quantity),2) quantity,
             ROUND(SUM(COALESCE(acquisition_cost,0)),2) acquisition_cost,
             ROUND(SUM(COALESCE(market_value,0)),2) market_value
-            FROM fixed_assets WHERE is_active=1 GROUP BY COALESCE(NULLIF(TRIM(category),''),'غير مصنف')
+            FROM fixed_assets WHERE is_active=1 AND asset_account_code IS NOT NULL GROUP BY COALESCE(NULLIF(TRIM(category),''),'غير مصنف')
             ORDER BY category""")]
         for a in assets:
             sched = _asset_schedule(a, as_of)
             a['net_book_value'] = round(float(sched.get('net_book_value') or 0), 2) if sched.get('valid') else None
             a['depreciation_status'] = 'مكتمل' if sched.get('valid') else 'بيانات الإهلاك غير مكتملة'
             a['acquisition_link_status'] = 'قيد الاقتناء مربوط' if a.get('acquisition_journal_id') else 'قيد الاقتناء غير مربوط'
+            # Acquisition cost is stored as the total historical cost; expose the
+            # historical per-unit price without changing the posted acquisition record.
+            qty = float(a.get('quantity') or 0)
+            total_cost = float(a.get('acquisition_cost') or 0)
+            a['unit_acquisition_cost'] = round(total_cost / qty, 2) if qty > 0 else None
+            a['current_condition'] = a.get('condition_status') or 'غير محددة'
     linked = [a for a in assets if a.get('acquisition_journal_id')]
     unlinked = [a for a in assets if not a.get('acquisition_journal_id')]
     book_values = [a['net_book_value'] for a in linked if a.get('net_book_value') is not None]
@@ -4999,8 +6441,11 @@ def fixed_asset_statistics(as_of_date=None, path=DB_PATH):
         'equipment_quantity': round(sum(float(x.get('quantity') or 0) for x in equipment), 2),
         'custody_item_types': len(custody),
         'custody_quantity': round(sum(float(x.get('quantity') or 0) for x in custody), 2),
-        'assets': assets, 'categories': categories, 'equipment': equipment, 'custody': custody,
-        'note': 'القيمة الدفترية تشمل الأصول المرتبطة بقيود اقتناء فقط. معدات المخزون والعهد والأمانات تعرض منفصلة ولا تضاف إلى قيمة الأصول المملوكة.'
+        'assets': assets, 'review_assets': review_assets,
+        'review_asset_count': len(review_assets),
+        'review_asset_cost': round(sum(float(x.get('acquisition_cost') or 0) for x in review_assets), 2),
+        'categories': categories, 'equipment': equipment, 'custody': custody,
+        'note': 'القيم المحاسبية للأصول تشمل الأصول المعتمدة ذات حساب أصل فقط. بنود كشف الجرد غير المعتمدة تعرض في قائمة مراجعة مستقلة ولا تدخل في الأصول أو الإهلاك أو القوائم المالية.'
     }
 
 def fixed_asset_valuation_report(asset_id=None, date_from=None, date_to=None, path=DB_PATH):
@@ -5110,7 +6555,7 @@ def fixed_asset_depreciation_report(date_from, date_to, path=DB_PATH):
     """Show scheduled straight-line depreciation for each registered asset."""
     if date_from>date_to: raise ValueError("تاريخ البداية يجب ألا يتجاوز النهاية.")
     with get_connection(path) as c:
-        assets=[dict(r) for r in c.execute("SELECT * FROM fixed_assets WHERE is_active=1 ORDER BY asset_name")]
+        assets=[dict(r) for r in c.execute("SELECT * FROM fixed_assets WHERE is_active=1 AND asset_account_code IS NOT NULL ORDER BY asset_name")]
         rows=[]
         for a in assets:
             sched=_asset_schedule(a,date_to)
@@ -6199,13 +7644,13 @@ def accounting_integrity_review(date_from, date_to, path=DB_PATH):
 
 def report_summary(date_from,date_to,path=DB_PATH):
     with get_connection(path) as c:
-        revenue=c.execute("""SELECT COALESCE(SUM(cash_amount+bank_amount+vodafone_amount),0) FROM revenues WHERE revenue_date BETWEEN ? AND ?""",(date_from,date_to)).fetchone()[0]
-        subs=c.execute("SELECT COALESCE(SUM(amount),0) FROM subscription_sales WHERE sale_date BETWEEN ? AND ?",(date_from,date_to)).fetchone()[0]
+        revenue=c.execute("""SELECT COALESCE(SUM(cash_amount+bank_amount+vodafone_amount),0) FROM revenues WHERE COALESCE(is_cancelled,0)=0 AND revenue_date BETWEEN ? AND ?""",(date_from,date_to)).fetchone()[0]
+        subs=c.execute("SELECT COALESCE(SUM(amount),0) FROM subscription_sales WHERE COALESCE(status,'ACTIVE')<>'CANCELLED' AND sale_date BETWEEN ? AND ?",(date_from,date_to)).fetchone()[0]
         collections=c.execute("SELECT COALESCE(SUM(amount),0) FROM waffarha_collections WHERE collection_date BETWEEN ? AND ?",(date_from,date_to)).fetchone()[0]
         refunds=c.execute("SELECT COALESCE(SUM(amount),0) FROM refunds WHERE refund_date BETWEEN ? AND ?",(date_from,date_to)).fetchone()[0]
-        expenses=c.execute("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE expense_date BETWEEN ? AND ?",(date_from,date_to)).fetchone()[0]
+        expenses=c.execute("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE COALESCE(is_cancelled,0)=0 AND expense_date BETWEEN ? AND ?",(date_from,date_to)).fetchone()[0]
         waffarha_open=c.execute("""SELECT COALESCE(SUM(CASE WHEN r.waffarha_receivable_amount>0 OR r.waffarha_amount=0 THEN r.waffarha_receivable_amount ELSE r.waffarha_amount END),0)-COALESCE((SELECT SUM(w.amount) FROM waffarha_collections w WHERE w.revenue_id=r.revenue_id AND w.collection_date<=?),0)
-        FROM revenues r WHERE r.revenue_date<=?""",(date_to,date_to)).fetchone()[0]
+        FROM revenues r WHERE COALESCE(r.is_cancelled,0)=0 AND r.revenue_date<=?""",(date_to,date_to)).fetchone()[0]
         return {"activity_collections":revenue,"subscriptions":subs,"waffarha_collections":collections,
                 "refunds":refunds,"expenses":expenses,"net":revenue+subs+collections-refunds-expenses,
                 "waffarha_outstanding":waffarha_open}
@@ -6213,54 +7658,35 @@ def report_summary(date_from,date_to,path=DB_PATH):
 
 
 def activity_wage_ratio_report(date_from, date_to, path=DB_PATH):
-    """Compare activity income with captain wages actually paid in cash during the period.
+    """Compare activity gross revenue and the same reconciled wages used by activity P&Ls.
 
-    Session and kayak operation rates remain operational statistics only. The
-    report's wage expense is based on non-cancelled cash payments and standalone
-    legacy wage expenses not linked to a captain payment.
+    Kayak includes immediate operation rates plus independent paid vouchers, excluding
+    vouchers already represented by the same operation. Rowing includes direct and
+    one-session income as sessions, multi-session plans as subscriptions, and only
+    actual monthly cash wage payments (plus unlinked historical 5102 cash expenses).
     """
     if date_from > date_to:
         raise ValueError("تاريخ بداية الفترة يجب ألا يتجاوز تاريخ نهايتها.")
     with get_connection(path) as c:
         kayak_income = float(c.execute("""SELECT COALESCE(SUM(r.total_amount),0)
             FROM revenues r JOIN activities a USING(activity_id)
-            WHERE UPPER(a.activity_name)='KAYAKING' AND r.revenue_date BETWEEN ? AND ?""",
+            WHERE UPPER(a.activity_name)='KAYAKING' AND COALESCE(r.is_cancelled,0)=0
+              AND date(COALESCE(r.operation_date,r.revenue_date)) BETWEEN date(?) AND date(?)""",
             (date_from, date_to)).fetchone()[0] or 0)
-        rowing_revenue = float(c.execute("""SELECT COALESCE(SUM(r.total_amount),0)
-            FROM revenues r JOIN activities a USING(activity_id)
-            WHERE UPPER(a.activity_name)='ROWING' AND r.revenue_date BETWEEN ? AND ?""",
-            (date_from, date_to)).fetchone()[0] or 0)
-        rowing_subscriptions = float(c.execute("""SELECT COALESCE(SUM(amount),0)
-            FROM subscription_sales WHERE sale_date BETWEEN ? AND ?""",
-            (date_from, date_to)).fetchone()[0] or 0)
-        paid = c.execute("""SELECT p.wage_type,COALESCE(SUM(p.amount),0) amount
-            FROM captain_payments p
-            WHERE p.payment_date BETWEEN ? AND ?
-              AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id)
-            GROUP BY p.wage_type""", (date_from, date_to)).fetchall()
-        legacy = c.execute("""SELECT e.expense_account_code,COALESCE(SUM(e.amount),0) amount
-            FROM expenses e WHERE e.expense_date BETWEEN ? AND ?
-              AND e.expense_account_code IN ('5101','5102')
-              AND NOT EXISTS(SELECT 1 FROM captain_payments p WHERE p.expense_id=e.expense_id)
-            GROUP BY e.expense_account_code""", (date_from, date_to)).fetchall()
-    wages = {'5101': 0.0, '5102': 0.0}
-    for row in paid:
-        account = '5101' if row['wage_type'] == 'KAYAK_DAILY' else '5102' if row['wage_type'] == 'ROWING_MONTHLY' else None
-        if account:
-            wages[account] += float(row['amount'] or 0)
-    for row in legacy:
-        wages[str(row['expense_account_code'])] += float(row['amount'] or 0)
-    definitions = (
-        ('الكاياك', kayak_income, wages['5101'], '5101'),
-        ('التجديف', rowing_revenue + rowing_subscriptions, wages['5102'], '5102'),
+    rowing_report=rowing_net_revenue_report(date_from,date_to,path)
+    wage_summary=captain_wage_period_summary(date_from,date_to,path)
+    wages={'5101':round(float(wage_summary['totals']['kayak_paid']),2),
+           '5102':round(float(wage_summary['totals']['rowing_paid']),2)}
+    definitions=(
+        ('الكاياك',round(kayak_income,2),wages['5101'],'5101'),
+        ('التجديف',round(float(rowing_report['gross_revenue']),2),wages['5102'],'5102'),
     )
     rows=[]
-    for activity, income, wage, account in definitions:
-        income=round(income,2); wage=round(wage,2)
+    for activity,income,wage,account in definitions:
         net=round(income-wage,2)
         wage_pct=round((wage/income*100),2) if income else 0.0
         net_pct=round((net/income*100),2) if income else 0.0
-        rows.append({'activity':activity,'income':income,'captain_wages':wage,
+        rows.append({'activity':activity,'income':income,'captain_wages':round(wage,2),
                      'wage_percent':wage_pct,'net_after_wages':net,
                      'net_percent':net_pct,'wage_account_code':account})
     total_income=round(sum(r['income'] for r in rows),2)
@@ -6415,15 +7841,15 @@ def collection_account_reconciliation(date_from, date_to, path=DB_PATH):
         def add(code, value):
             if code in expected: expected[code] += float(value or 0)
         # Revenue receipts and subscription receipts are inflows.
-        r=c.execute("SELECT COALESCE(SUM(cash_amount),0),COALESCE(SUM(bank_amount),0),COALESCE(SUM(vodafone_amount),0) FROM revenues WHERE revenue_date BETWEEN ? AND ?",(date_from,date_to)).fetchone()
+        r=c.execute("SELECT COALESCE(SUM(cash_amount),0),COALESCE(SUM(bank_amount),0),COALESCE(SUM(vodafone_amount),0) FROM revenues WHERE COALESCE(is_cancelled,0)=0 AND revenue_date BETWEEN ? AND ?",(date_from,date_to)).fetchone()
         for code,value in zip(("101","102","104"),r): add(code,value)
-        for r in c.execute("SELECT payment_account_code,SUM(amount) amount FROM subscription_sales WHERE sale_date BETWEEN ? AND ? GROUP BY payment_account_code",(date_from,date_to)):
+        for r in c.execute("SELECT payment_account_code,SUM(amount) amount FROM subscription_sales WHERE COALESCE(status,'ACTIVE')<>'CANCELLED' AND sale_date BETWEEN ? AND ? GROUP BY payment_account_code",(date_from,date_to)):
             add(r["payment_account_code"],r["amount"])
         # Customer booking deposits are cash/bank receipts but remain a liability until activity execution.
         for r in c.execute("SELECT payment_account_code,SUM(amount) amount FROM reservation_deposits WHERE deposit_date BETWEEN ? AND ? GROUP BY payment_account_code",(date_from,date_to)):
             add(r["payment_account_code"],r["amount"])
         # Payments/outflows recorded in expenses. Kayak daily captain pay is already included here.
-        r=c.execute("SELECT COALESCE(SUM(cash_amount),0),COALESCE(SUM(bank_amount),0),COALESCE(SUM(other_bank_amount),0),COALESCE(SUM(vodafone_amount),0) FROM expenses WHERE expense_date BETWEEN ? AND ?",(date_from,date_to)).fetchone()
+        r=c.execute("SELECT COALESCE(SUM(cash_amount),0),COALESCE(SUM(bank_amount),0),COALESCE(SUM(other_bank_amount),0),COALESCE(SUM(vodafone_amount),0) FROM expenses WHERE COALESCE(is_cancelled,0)=0 AND expense_date BETWEEN ? AND ?",(date_from,date_to)).fetchone()
         for code,value in zip(("101","102","103","104"),r): add(code,-value)
         # Monthly rowing wage settlements are not in expenses; subtract them once.
         for r in c.execute("SELECT payment_account_code,SUM(amount) amount FROM captain_payments WHERE wage_type='ROWING_MONTHLY' AND payment_date BETWEEN ? AND ? AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=captain_payments.payment_id) GROUP BY payment_account_code",(date_from,date_to)):
@@ -6449,17 +7875,111 @@ def collection_account_reconciliation(date_from, date_to, path=DB_PATH):
                            "difference":round(source-journal,2),"status":"مطابق" if abs(source-journal)<0.01 else "يحتاج مراجعة"})
         return result
 
+def student_revenue_reconciliation_report(date_from, date_to, path=DB_PATH):
+    """Reconcile rowing direct-session collections, subscription sales and attendance by student name.
+
+    Names are presentation keys only; internal customer IDs remain the relational keys
+    wherever the source transaction provides them. Name-only legacy revenue rows are
+    retained and clearly reported so they can be linked to a customer record later.
+    """
+    if date_from > date_to:
+        raise ValueError("تاريخ البداية يجب ألا يتجاوز تاريخ النهاية.")
+    from collections import defaultdict
+    grouped = defaultdict(lambda: {
+        "customer_name": "", "direct_session_amount": 0.0,
+        "subscription_amount": 0.0, "direct_operations": 0,
+        "subscription_sales": 0, "sessions_purchased": 0, "attendance_sessions": 0,
+        "sessions_consumed": 0, "source_warnings": []
+    })
+    def key_name(value):
+        return " ".join(str(value or "غير محدد").strip().split()).casefold()
+    with get_connection(path) as c:
+        direct_rows = c.execute("""SELECT COALESCE(NULLIF(TRIM(r.customer_name),''),'غير محدد') customer_name,
+            COUNT(*) operations, COALESCE(SUM(r.total_amount),0) amount
+            FROM revenues r JOIN activities a ON a.activity_id=r.activity_id
+            WHERE UPPER(a.activity_name)='ROWING'
+              AND date(COALESCE(r.operation_date,r.revenue_date)) BETWEEN date(?) AND date(?)
+            GROUP BY COALESCE(NULLIF(TRIM(r.customer_name),''),'غير محدد')""",(date_from,date_to)).fetchall()
+        for row in direct_rows:
+            item=grouped[key_name(row["customer_name"])]
+            item["customer_name"]=row["customer_name"]
+            item["direct_session_amount"]+=float(row["amount"] or 0)
+            item["direct_operations"]+=int(row["operations"] or 0)
+        subscription_rows = c.execute("""SELECT COALESCE(NULLIF(TRIM(ss.customer_name),''),'غير محدد') customer_name,
+            COUNT(*) sales, COALESCE(SUM(ss.amount),0) amount,
+            COALESCE(SUM(sp.sessions_count),0) sessions_purchased
+            FROM subscription_sales ss JOIN subscription_plans sp USING(plan_id)
+            WHERE date(ss.sale_date) BETWEEN date(?) AND date(?)
+            GROUP BY COALESCE(NULLIF(TRIM(ss.customer_name),''),'غير محدد')""",(date_from,date_to)).fetchall()
+        for row in subscription_rows:
+            item=grouped[key_name(row["customer_name"])]
+            item["customer_name"]=row["customer_name"]
+            item["subscription_amount"]+=float(row["amount"] or 0)
+            item["subscription_sales"]+=int(row["sales"] or 0)
+            item["sessions_purchased"]+=int(row["sessions_purchased"] or 0)
+        attendance_rows = c.execute("""SELECT COALESCE(NULLIF(TRIM(cu.customer_name),''),NULLIF(TRIM(rsp.participant_name),''),'غير محدد') customer_name,
+            COUNT(CASE WHEN COALESCE(rsa.attendance_status,'PRESENT')='PRESENT' THEN 1 END) attendance_sessions,
+            COALESCE(SUM(CASE WHEN COALESCE(rsa.attendance_status,'PRESENT')='PRESENT' THEN COALESCE(rsa.sessions_consumed,0) ELSE 0 END),0) sessions_consumed
+            FROM rowing_session_participants rsp
+            JOIN rowing_sessions rs ON rs.rowing_session_id=rsp.rowing_session_id
+            LEFT JOIN customers cu ON cu.customer_id=rsp.customer_id
+            LEFT JOIN rowing_session_attendance rsa ON rsa.participant_id=rsp.participant_id
+            WHERE date(rs.session_date) BETWEEN date(?) AND date(?)
+            GROUP BY COALESCE(NULLIF(TRIM(cu.customer_name),''),NULLIF(TRIM(rsp.participant_name),''),'غير محدد')""",(date_from,date_to)).fetchall()
+        for row in attendance_rows:
+            item=grouped[key_name(row["customer_name"])]
+            item["customer_name"]=row["customer_name"]
+            item["attendance_sessions"]+=int(row["attendance_sessions"] or 0)
+            item["sessions_consumed"]+=int(row["sessions_consumed"] or 0)
+        # Detect same-name customer records: they require customer-ID reconciliation,
+        # not an automatic merge based only on spelling.
+        duplicates=c.execute("""SELECT LOWER(TRIM(customer_name)) normalized,COUNT(*) n
+            FROM customers GROUP BY LOWER(TRIM(customer_name)) HAVING COUNT(*)>1""").fetchall()
+        duplicate_names={str(r["normalized"] or "") for r in duplicates}
+    rows=[]
+    for item in grouped.values():
+        item["direct_session_amount"]=round(item["direct_session_amount"],2)
+        item["subscription_amount"]=round(item["subscription_amount"],2)
+        item["total_collected"]=round(item["direct_session_amount"]+item["subscription_amount"],2)
+        if key_name(item["customer_name"]) in duplicate_names:
+            item["source_warnings"].append("يوجد أكثر من ملف عميل بالاسم نفسه؛ يلزم التحقق بالرقم الداخلي")
+        if item["customer_name"]=="غير محدد":
+            item["source_warnings"].append("توجد عملية بلا اسم متدرب")
+        rows.append(item)
+    rows.sort(key=lambda x:(-x["total_collected"],x["customer_name"]))
+    return {
+        "rows":rows,
+        "totals":{
+            "direct_session_amount":round(sum(x["direct_session_amount"] for x in rows),2),
+            "subscription_amount":round(sum(x["subscription_amount"] for x in rows),2),
+            "total_collected":round(sum(x["total_collected"] for x in rows),2),
+            "direct_operations":sum(x["direct_operations"] for x in rows),
+            "subscription_sales":sum(x["subscription_sales"] for x in rows),
+            "sessions_purchased":sum(x["sessions_purchased"] for x in rows),
+            "attendance_sessions":sum(x["attendance_sessions"] for x in rows),
+            "sessions_consumed":sum(x["sessions_consumed"] for x in rows),
+        },
+        "period_start":date_from,"period_end":date_to,
+        "note":"المطابقة بالاسم لأغراض المراجعة فقط؛ لا يتم دمج ملفات متشابهة الاسم تلقائياً. المرجع المحاسبي النهائي هو سجل التحصيل والقيود المرحلة.",
+    }
+
+
 def reporting_details(date_from, date_to, path=DB_PATH):
     """Return customer, captain and operating-activity detail for a selected period."""
     if date_from > date_to:
         raise ValueError("تاريخ البداية يجب ألا يتجاوز تاريخ النهاية.")
     with get_connection(path) as c:
-        customers = c.execute("""SELECT COALESCE(customer_name,'غير محدد') customer_name,
-            COUNT(*) subscriptions, COALESCE(SUM(amount),0) paid_amount,
-            COALESCE(SUM(sessions_used),0) sessions_used,
-            SUM(CASE WHEN status='ACTIVE' THEN 1 ELSE 0 END) active_subscriptions
-            FROM subscription_sales WHERE sale_date BETWEEN ? AND ?
-            GROUP BY COALESCE(customer_name,'غير محدد') ORDER BY customer_name""",
+        customers = c.execute("""SELECT COALESCE(ss.customer_name,'غير محدد') customer_name,
+            SUM(CASE WHEN sp.sessions_count>1 THEN 1 ELSE 0 END) subscriptions,
+            SUM(CASE WHEN sp.sessions_count=1 THEN 1 ELSE 0 END) single_session_sales,
+            COALESCE(SUM(CASE WHEN sp.sessions_count>1 THEN ss.amount ELSE 0 END),0) subscription_amount,
+            COALESCE(SUM(CASE WHEN sp.sessions_count=1 THEN ss.amount ELSE 0 END),0) single_session_amount,
+            COALESCE(SUM(ss.amount),0) paid_amount,
+            COALESCE(SUM(ss.sessions_used),0) sessions_used,
+            SUM(CASE WHEN ss.status='ACTIVE' AND sp.sessions_count>1 THEN 1 ELSE 0 END) active_subscriptions
+            FROM subscription_sales ss JOIN subscription_plans sp USING(plan_id)
+            WHERE date(ss.sale_date) BETWEEN date(?) AND date(?)
+            GROUP BY COALESCE(ss.customer_name,'غير محدد') ORDER BY customer_name""",
             (date_from,date_to)).fetchall()
         rowing = c.execute("""SELECT cp.captain_id,cp.captain_name,
             COUNT(rs.rowing_session_id) rowing_sessions,
@@ -6471,22 +7991,46 @@ def reporting_details(date_from, date_to, path=DB_PATH):
             GROUP BY cp.captain_id,cp.captain_name ORDER BY cp.captain_name""",
             (date_from,date_to)).fetchall()
         kayak = c.execute("""SELECT cp.captain_id,cp.captain_name,
-            COUNT(p.payment_id) kayak_payments,COALESCE(SUM(p.amount),0) kayak_paid
-            FROM captains cp LEFT JOIN captain_payments p ON p.captain_id=cp.captain_id
-            AND p.wage_type='KAYAK_DAILY' AND p.payment_date BETWEEN ? AND ?
-            AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id)
+            COUNT(CASE WHEN date(COALESCE(k.rate_date,r.operation_date,r.revenue_date)) BETWEEN date(?) AND date(?) THEN k.assignment_id END) kayak_operations,
+            COUNT(CASE WHEN date(COALESCE(k.rate_date,r.operation_date,r.revenue_date)) BETWEEN date(?) AND date(?) THEN k.assignment_id END) kayak_payments,
+            COALESCE(SUM(CASE WHEN date(COALESCE(k.rate_date,r.operation_date,r.revenue_date)) BETWEEN date(?) AND date(?) THEN k.rate ELSE 0 END),0) kayak_paid
+            FROM captains cp LEFT JOIN kayak_operation_captains k ON k.captain_id=cp.captain_id
+            LEFT JOIN revenues r ON r.revenue_id=k.revenue_id
             GROUP BY cp.captain_id,cp.captain_name ORDER BY cp.captain_name""",
-            (date_from,date_to)).fetchall()
+            (date_from,date_to,date_from,date_to,date_from,date_to)).fetchall()
         activities = c.execute("""SELECT a.activity_name,
             COALESCE(SUM(r.cash_amount),0) cash, COALESCE(SUM(r.bank_amount),0) bank,
             COALESCE(SUM(r.vodafone_amount),0) vodafone, COALESCE(SUM(r.waffarha_amount),0) waffarha,
             COALESCE(SUM(r.total_amount),0) total, COUNT(r.revenue_id) operations
             FROM activities a LEFT JOIN revenues r ON r.activity_id=a.activity_id
-            AND r.revenue_date BETWEEN ? AND ? GROUP BY a.activity_id,a.activity_name
+            AND date(COALESCE(r.operation_date,r.revenue_date)) BETWEEN date(?) AND date(?) GROUP BY a.activity_id,a.activity_name
             ORDER BY a.activity_name""",(date_from,date_to)).fetchall()
+        # Captain detail must use the same reconciled paid-wage source as the
+        # payroll and kayak net-revenue reports. It includes both operation rates
+        # (paid immediately) and independent historical cash payouts, while an
+        # exactly matching voucher is never counted a second time.
+        wage_summary=captain_wage_period_summary(date_from,date_to,path)
+        wage_by_captain={int(x["captain_id"]):x for x in wage_summary["kayak"]
+                         if x.get("captain_id") is not None}
+        operation_by_captain={int(x["captain_id"]):dict(x) for x in kayak if x["kayak_operations"]}
+        kayak_details=[]
+        for captain_id,wage_row in wage_by_captain.items():
+            item=operation_by_captain.get(captain_id,{
+                "captain_id":captain_id,"captain_name":wage_row["captain_name"],
+                "kayak_operations":0,"kayak_payments":0,"kayak_paid":0.0})
+            item["kayak_paid"]=round(float(wage_row.get("paid_amount",0) or 0),2)
+            item["kayak_payments"]=int(item.get("kayak_operations",0) or 0)+int(wage_row.get("standalone_payments",0) or 0)
+            kayak_details.append(item)
+        # Keep legacy 5101 cash expenses visible as an unallocated detail line;
+        # they remain separately classified by the payroll reconciliation.
+        for wage_row in wage_summary["kayak"]:
+            if wage_row.get("captain_id") is None and float(wage_row.get("paid_amount",0) or 0)>0:
+                kayak_details.append({"captain_id":None,"captain_name":wage_row["captain_name"],
+                    "kayak_operations":0,"kayak_payments":0,
+                    "kayak_paid":round(float(wage_row["paid_amount"] or 0),2)})
         return {"customers":[dict(x) for x in customers],
                 "rowing_captains":[dict(x) for x in rowing if x["rowing_sessions"]],
-                "kayak_captains":[dict(x) for x in kayak if x["kayak_payments"]],
+                "kayak_captains":sorted(kayak_details,key=lambda x:(x.get("captain_name") or "").casefold()),
                 "activities":[dict(x) for x in activities if x["operations"]]}
 
 
@@ -6942,13 +8486,10 @@ def correct_captain_payment(payment_id, changes, correction_date, reason, user_i
         else:
             lines=[(expected_debit,amount,0),(account,0,amount)]
             description='صرف مستحقات ريت التجديف الشهرية نقدًا'
-        c.execute('UPDATE journal_entries SET journal_date=?,description=? WHERE journal_id=?',
-                  (new['payment_date'],description,journal_id))
-        c.execute('DELETE FROM journal_lines WHERE journal_id=?',(journal_id,))
-        for code,debit_amt,credit_amt in lines:
-            c.execute('INSERT INTO journal_lines(journal_id,account_code,debit,credit) VALUES(?,?,?,?)',
-                      (journal_id,code,debit_amt,credit_amt))
-        updated_journal_ids=[journal_id]
+        # User-approved policy: edit the original journal in place; never create reversal/replacement entries.
+        update_original_journal_in_transaction(c,journal_id,new['payment_date'],description,lines,user_id)
+        reversal_journal_ids=[]
+        replacement_journal_ids=[]
         old_values={'payment':{k:old.get(k) for k in ('payment_date','amount','payment_account_code','notes','wage_type','captain_id')}}
         new_values={'payment':{k:new.get(k) for k in ('payment_date','amount','payment_account_code','notes','wage_type','captain_id')}}
         if row['wage_type']=='KAYAK_DAILY' and row['expense_id']:
@@ -6957,9 +8498,9 @@ def correct_captain_payment(payment_id, changes, correction_date, reason, user_i
             new_values['expense']={'expense_date':new['payment_date'],'amount':amount,'cash_amount':split[0],
                 'bank_amount':split[1],'vodafone_amount':split[2],'other_bank_amount':split[3],'expense_account_code':'5101'}
         c.execute('INSERT INTO captain_payment_corrections(payment_id,correction_date,reason,old_values,new_values,reversal_journal_ids,replacement_journal_ids,created_by) VALUES(?,?,?,?,?,?,?,?)',
-                  (int(payment_id),str(correction_date),reason,json.dumps(old_values,ensure_ascii=False,default=str),json.dumps(new_values,ensure_ascii=False,default=str),json.dumps([]),json.dumps([]),user_id))
-        audit(c,user_id,'CORRECT_CAPTAIN_PAYMENT_IN_PLACE','captain_payments',int(payment_id),f'{reason}; تم تحديث القيد الأصلي {updated_journal_ids}')
-        return {'payment_id':int(payment_id),'updated_journal_ids':updated_journal_ids,'reversal_journal_ids':[],'replacement_journal_ids':[], 'old_values':old_values,'new_values':new_values}
+                  (int(payment_id),str(correction_date),reason,json.dumps(old_values,ensure_ascii=False,default=str),json.dumps(new_values,ensure_ascii=False,default=str),json.dumps(reversal_journal_ids),json.dumps(replacement_journal_ids),user_id))
+        audit(c,user_id,'CORRECT_CAPTAIN_PAYMENT_IN_PLACE','captain_payments',int(payment_id),f'{reason}; reversals={reversal_journal_ids}; replacements={replacement_journal_ids}')
+        return {'payment_id':int(payment_id),'updated_journal_ids':[journal_id],'reversal_journal_ids':[],'replacement_journal_ids':[], 'old_values':old_values,'new_values':new_values}
 
 def captain_payment_correction_history(payment_id=None,path=DB_PATH):
     with get_connection(path) as c:
@@ -7002,6 +8543,8 @@ def cancel_captain_payment(payment_id, cancellation_date=None, reason=None, user
         if len(journals) != 1:
             raise ValueError("يجب وجود قيد صرف مرحّل واحد فقط؛ أوقفنا الإلغاء حفاظًا على سلامة الدفاتر.")
         original = journals[0]
+        if c.execute("SELECT 1 FROM accounting_periods WHERE status='CLOSED' AND date_from<=? AND date_to>=? LIMIT 1",(str(original["journal_date"]),str(original["journal_date"]))).fetchone():
+            raise ValueError("لا يمكن إلغاء صرف يقع قيده الأصلي داخل فترة محاسبية مغلقة.")
         if str(original["journal_date"]) != str(row["payment_date"]):
             raise ValueError("تاريخ القيد لا يطابق تاريخ الصرف؛ يلزم فحص يدوي.")
         lines = c.execute("SELECT account_code,debit,credit FROM journal_lines WHERE journal_id=? ORDER BY line_id", (int(original["journal_id"]),)).fetchall()
@@ -7010,17 +8553,19 @@ def cancel_captain_payment(payment_id, cancellation_date=None, reason=None, user
         amount = round(float(row["amount"]), 2)
         if len(lines) != 2 or debit <= 0 or abs(debit-credit) > 0.009 or abs(debit-amount) > 0.009:
             raise ValueError("قيد الصرف غير متوازن أو لا يطابق مبلغ السجل؛ أوقفنا الإلغاء.")
-        reversal_lines = [(x["account_code"], float(x["credit"]), float(x["debit"])) for x in lines]
-        reversal_id = post_journal(c, cancellation_date, "CAPTAIN_PAYMENT_CANCELLATION", int(payment_id),
-            f"عكس صرف أجر الكابتن رقم {payment_id} — {reason}", reversal_lines, user_id)
+        # Cancellation deactivates the original journal; no reversal entry is posted.
+        original_journal_id=int(original["journal_id"])
+        c.execute("UPDATE journal_entries SET is_posted=0 WHERE journal_id=?",(original_journal_id,))
+        # The legacy column is NOT NULL/UNIQUE. Store the original id as a compatibility pointer,
+        # not as a reversal journal; the audit details explicitly record the in-place cancellation.
         c.execute("INSERT INTO captain_payment_cancellations(payment_id,cancellation_date,reason,original_amount,original_journal_id,reversal_journal_id,created_by) VALUES(?,?,?,?,?,?,?)",
-            (int(payment_id), cancellation_date, reason, amount, int(original["journal_id"]), int(reversal_id), user_id))
+            (int(payment_id), cancellation_date, reason, amount, original_journal_id, original_journal_id, user_id))
         c.execute("UPDATE captain_payments SET notes=CASE WHEN COALESCE(notes,'')='' THEN ? ELSE notes || ' | ' || ? END WHERE payment_id=?",
             (f"ملغي محاسبيًا بتاريخ {cancellation_date}", f"ملغي محاسبيًا بتاريخ {cancellation_date}", int(payment_id)))
-        audit(c, user_id, "CANCEL_CAPTAIN_PAYMENT_WITH_REVERSAL", "captain_payments", int(payment_id),
-            f"original_amount={amount}; original_journal={original['journal_id']}; reversal_journal={reversal_id}; backup={backup_path}; reason={reason}")
-        return {"payment_id": int(payment_id), "original_amount": amount, "original_journal_id": int(original["journal_id"]),
-                "reversal_journal_id": int(reversal_id), "backup_path": str(backup_path)}
+        audit(c, user_id, "CANCEL_CAPTAIN_PAYMENT_IN_PLACE", "captain_payments", int(payment_id),
+            f"original_amount={amount}; original_journal={original_journal_id}; no_reversal=true; backup={backup_path}; reason={reason}")
+        return {"payment_id": int(payment_id), "original_amount": amount, "original_journal_id": original_journal_id,
+                "reversal_journal_id": None, "backup_path": str(backup_path)}
 
 # Stage 50: atomic subscription sale correction linked to the journal.
 SUBSCRIPTION_CORRECTION_SCHEMA = """
@@ -7052,6 +8597,9 @@ def correct_subscription_sale(sale_id, changes, correction_date, reason, user_id
         _stage47_check_date(c,str(correction_date),'تاريخ التصحيح')
         row=c.execute('SELECT * FROM subscription_sales WHERE sale_id=?',(int(sale_id),)).fetchone()
         if not row: raise ValueError('سجل الاشتراك غير موجود.')
+        plan=c.execute('SELECT * FROM subscription_plans WHERE plan_id=?',(int(row['plan_id']),)).fetchone()
+        if not plan: raise ValueError('خطة الاشتراك الأصلية غير موجودة؛ أوقفنا التصحيح لحماية التصنيف المحاسبي.')
+        revenue_kind,revenue_account,revenue_label=_subscription_revenue_classification(plan)
         if c.execute('SELECT 1 FROM subscription_sale_corrections WHERE sale_id=?',(int(sale_id),)).fetchone():
             raise ValueError('سبق تصحيح هذا الاشتراك؛ يلزم فحص مستقل.')
         old=dict(row); new=dict(old); new.update(changes)
@@ -7075,18 +8623,16 @@ def correct_subscription_sale(sale_id, changes, correction_date, reason, user_id
         debit=round(sum(float(x['debit']) for x in lines),2); credit=round(sum(float(x['credit']) for x in lines),2)
         dmap={x['account_code']:round(float(x['debit']),2) for x in lines if float(x['debit'])>0.009}
         cmap={x['account_code']:round(float(x['credit']),2) for x in lines if float(x['credit'])>0.009}
-        if len(lines)!=2 or abs(debit-credit)>0.009 or dmap!={row['payment_account_code']:round(float(row['amount']),2)} or cmap!={'404':round(float(row['amount']),2)}:
-            raise ValueError('القيد الأصلي لا يطابق سجل الاشتراك أو غير متوازن؛ يلزم فحص يدوي.')
+        if len(lines)!=2 or abs(debit-credit)>0.009 or dmap!={row['payment_account_code']:round(float(row['amount']),2)} or cmap!={revenue_account:round(float(row['amount']),2)}:
+            raise ValueError('القيد الأصلي لا يطابق تصنيف خطة الاشتراك أو غير متوازن؛ يلزم فحص يدوي.')
         update_fields={k:new[k] for k in changes}
         c.execute('UPDATE subscription_sales SET '+','.join(f'{k}=?' for k in update_fields)+' WHERE sale_id=?',tuple(update_fields.values())+(int(sale_id),))
-        c.execute('UPDATE journal_entries SET journal_date=?,description=? WHERE journal_id=?',
-                  (new['sale_date'],'بيع اشتراك',jid))
-        c.execute('DELETE FROM journal_lines WHERE journal_id=?',(jid,))
-        c.execute('INSERT INTO journal_lines(journal_id,account_code,debit,credit) VALUES(?,?,?,?)',(jid,account,amount,0))
-        c.execute('INSERT INTO journal_lines(journal_id,account_code,debit,credit) VALUES(?,?,?,?)',(jid,'404',0,amount))
+        # Update the original journal in place; correction history remains separate from the journal.
+        update_original_journal_in_transaction(c,jid,new['sale_date'],f'{revenue_label} – اشتراك رقم {sale_id}',
+            [(account,amount,0),(revenue_account,0,amount)],user_id)
         c.execute("INSERT INTO subscription_sale_corrections(sale_id,correction_date,reason,old_values,new_values,reversal_journal_ids,replacement_journal_ids,created_by) VALUES(?,?,?,?,?,?,?,?)",
-            (int(sale_id),str(correction_date),reason,json.dumps({k:old[k] for k in changes},ensure_ascii=False,default=str),json.dumps({k:new[k] for k in changes},ensure_ascii=False,default=str),json.dumps([]),json.dumps([]),user_id))
-        audit(c,user_id,'CORRECT_SUBSCRIPTION_SALE_IN_PLACE','subscription_sales',int(sale_id),f'{reason}; تم تحديث القيد الأصلي {jid}')
+            (int(sale_id),str(correction_date),reason,json.dumps({k:old[k] for k in changes},ensure_ascii=False,default=str),json.dumps({k:new[k] for k in changes},ensure_ascii=False,default=str),'[]','[]',user_id))
+        audit(c,user_id,'CORRECT_SUBSCRIPTION_SALE_IN_PLACE','subscription_sales',int(sale_id),f'{reason}; original_journal={jid}')
         return {'sale_id':int(sale_id),'updated_journal_ids':[jid],'reversal_journal_ids':[],'replacement_journal_ids':[]}
 
 def subscription_sale_correction_history(sale_id=None,path=DB_PATH):
@@ -7154,237 +8700,100 @@ def list_daily_operations(date_from=None,date_to=None,path=DB_PATH):
     with get_connection(path) as c: return [dict(r) for r in c.execute(sql,params).fetchall()]
 
 
-def delete_subscription_sale(sale_id, user_id=None, path=DB_PATH):
-    """Safely remove a rowing subscription sale, its attendance and its posted journal.
+def delete_subscription_sale(sale_id, user_id=None, path=DB_PATH, reason="إلغاء بناءً على طلب الإدارة"):
+    """Legacy delete API retained for UI compatibility; now performs a soft cancellation.
 
-    A verified backup is completed first. Closed-period or corrected journal entries
-    are protected. Attendance rows are removed explicitly before the sale.
+    The sale, attendance, original journal and journal lines are never physically deleted.
+    The original journal is marked unposted and a separate cancellation record is retained.
     """
-    sale_id = int(sale_id)
-    backup_path = create_backup(path)
+    sale_id=int(sale_id)
+    reason=str(reason or '').strip()
+    if not reason: raise ValueError("سبب إلغاء الاشتراك إلزامي.")
+    day=date.today().isoformat()
     with get_connection(path) as c:
         c.execute("BEGIN IMMEDIATE")
-        sale = c.execute("SELECT * FROM subscription_sales WHERE sale_id=?", (sale_id,)).fetchone()
-        if not sale:
-            raise ValueError("اشتراك التجديف المطلوب غير موجود.")
-        sale_date = str(sale["sale_date"])
-        if c.execute("SELECT 1 FROM accounting_periods WHERE status='CLOSED' AND date_from<=? AND date_to>=? LIMIT 1", (sale_date, sale_date)).fetchone():
-            raise ValueError("لا يمكن حذف اشتراك يقع داخل فترة محاسبية مقفلة.")
-        journal_ids = [int(r[0]) for r in c.execute(
-            "SELECT journal_id FROM journal_entries WHERE transaction_type='SUBSCRIPTION' AND reference_id=?", (sale_id,)
-        ).fetchall()]
-        if journal_ids:
-            marks = ",".join("?" for _ in journal_ids)
-            if c.execute(f"SELECT 1 FROM journal_corrections WHERE original_journal_id IN ({marks}) OR reversal_journal_id IN ({marks}) LIMIT 1", journal_ids + journal_ids).fetchone():
-                raise ValueError("لا يمكن حذف اشتراك له قيد خضع لتصحيح أو عكس محاسبي.")
-        attendance_ids = [int(r[0]) for r in c.execute(
-            "SELECT attendance_id FROM subscription_attendance WHERE sale_id=?", (sale_id,)
-        ).fetchall()]
-        c.execute("DELETE FROM subscription_attendance WHERE sale_id=?", (sale_id,))
-        if journal_ids:
-            c.executemany("DELETE FROM journal_entries WHERE journal_id=?", [(jid,) for jid in journal_ids])
-        c.execute("DELETE FROM subscription_sales WHERE sale_id=?", (sale_id,))
-        audit(c, user_id, "DELETE_WITH_LINKS", "subscription_sales", sale_id,
-              f"backup={backup_path}; deleted_journal_ids={journal_ids}; deleted_attendance_ids={attendance_ids}")
-        return {"source_type": "SUBSCRIPTION", "source_id": sale_id,
-                "journal_count": len(journal_ids), "attendance_count": len(attendance_ids),
-                "backup_path": str(backup_path)}
+        sale=c.execute("SELECT * FROM subscription_sales WHERE sale_id=?",(sale_id,)).fetchone()
+        if not sale: raise ValueError("اشتراك التجديف المطلوب غير موجود.")
+        if str(sale["status"] or "").upper()=="CANCELLED" or c.execute("SELECT 1 FROM subscription_sale_cancellations WHERE sale_id=?",(sale_id,)).fetchone():
+            raise ValueError("الاشتراك ملغى بالفعل.")
+        sale_date=str(sale["sale_date"])
+        if c.execute("SELECT 1 FROM accounting_periods WHERE status='CLOSED' AND date_from<=? AND date_to>=? LIMIT 1",(sale_date,sale_date)).fetchone():
+            raise ValueError("لا يمكن إلغاء اشتراك داخل فترة محاسبية مقفلة.")
+        if c.execute("SELECT 1 FROM accounting_periods WHERE status='CLOSED' AND date_from<=? AND date_to>=? LIMIT 1",(day,day)).fetchone():
+            raise ValueError("تاريخ الإلغاء يقع داخل فترة محاسبية مقفلة.")
+        journals=[int(r[0]) for r in c.execute("SELECT journal_id FROM journal_entries WHERE reference_id=? AND transaction_type IN ('SUBSCRIPTION','SUBSCRIPTION_SALE') AND is_posted=1 ORDER BY journal_id",(sale_id,)).fetchall()]
+        if not journals: raise ValueError("لم يتم العثور على قيد أصلي نشط للاشتراك؛ أوقفنا الإلغاء حفاظاً على سلامة الدفاتر.")
+        marks=','.join('?' for _ in journals)
+        if c.execute(f"SELECT 1 FROM journal_corrections WHERE original_journal_id IN ({marks}) OR reversal_journal_id IN ({marks}) LIMIT 1",journals+journals).fetchone():
+            raise ValueError("الاشتراك مرتبط بتصحيح محاسبي سابق؛ يلزم فحصه قبل الإلغاء.")
+        for jid in journals:
+            c.execute("UPDATE journal_entries SET is_posted=0 WHERE journal_id=?",(jid,))
+            audit(c,user_id,"CANCEL_ORIGINAL_JOURNAL","journal_entries",jid,f"source=SUBSCRIPTION:{sale_id}; cancellation_date={day}; reason={reason}; no_reversal=true")
+        c.execute("UPDATE subscription_sales SET status='CANCELLED' WHERE sale_id=?",(sale_id,))
+        c.execute("INSERT INTO subscription_sale_cancellations(sale_id,cancellation_date,reason,original_journal_ids,created_by) VALUES(?,?,?,?,?)",(sale_id,day,reason,','.join(map(str,journals)),user_id))
+        audit(c,user_id,"CANCEL_IN_PLACE","subscription_sales",sale_id,f"original_journals={journals}; attendance_retained=true; no_reversal=true; reason={reason}")
+        return {"source_type":"SUBSCRIPTION","source_id":sale_id,"journal_count":len(journals),"attendance_count":int(c.execute("SELECT COUNT(*) FROM subscription_attendance WHERE sale_id=?",(sale_id,)).fetchone()[0]),"original_journal_ids":journals,"cancelled":True}
 
 
-def delete_financial_source(source_type, source_id, user_id=None, path=DB_PATH):
-    """Safely delete an ordinary revenue/expense source and its linked journals.
+def delete_financial_source(source_type, source_id, user_id=None, path=DB_PATH, reason="إلغاء بناءً على طلب الإدارة"):
+    """Legacy delete API retained for UI compatibility; never physically deletes financial data.
 
-    A verified backup is created before any change. Closed-period records,
-    reservation-linked revenues, refunded revenues, captain-linked expenses,
-    and sources with journal corrections are protected.
+    Cancels the source in place after a verified SQLite backup. For kayak operations,
+    operational assignments and already-paid captain wages remain historical records;
+    only the original revenue journal is deactivated. No reversal journal is created.
     """
-    source_type = str(source_type or "").strip().upper()
-    if source_type not in {"REVENUE", "EXPENSE"}:
-        raise ValueError("نوع العملية غير مدعوم للحذف.")
-    source_id = int(source_id)
-
-    # Backup must complete before opening a write transaction.
-    backup_path = create_backup(path)
-
+    source_type=str(source_type or '').strip().upper()
+    if source_type not in {"REVENUE","EXPENSE"}: raise ValueError("نوع العملية غير مدعوم للإلغاء.")
+    sid=int(source_id); reason=str(reason or '').strip()
+    if not reason: raise ValueError("سبب إلغاء العملية إلزامي.")
+    day=date.today().isoformat()
+    backup_path=create_backup(path)
+    table,pk,date_col,types=("revenues","revenue_id","revenue_date",("REVENUE","WAFFARHA_RECEIVABLE")) if source_type=="REVENUE" else ("expenses","expense_id","expense_date",("EXPENSE",))
     with get_connection(path) as c:
         c.execute("BEGIN IMMEDIATE")
-        if source_type == "REVENUE":
-            source = c.execute("SELECT * FROM revenues WHERE revenue_id=?", (source_id,)).fetchone()
-            if not source:
-                raise ValueError("الإيراد المطلوب غير موجود.")
-            linked_reservation_id = source["reservation_id"]
-            if linked_reservation_id is not None:
-                reservation = c.execute("SELECT * FROM reservations WHERE reservation_id=?", (int(linked_reservation_id),)).fetchone()
-                # Direct reception entries create a technical reservation marked by
-                # the exact notes prefix below. Real advance bookings remain protected.
-                is_direct_reception = bool(reservation and str(reservation["notes"] or "").startswith("نوع العملية:"))
-                if not is_direct_reception:
-                    raise ValueError("لا يمكن حذف إيراد مرتبط بحجز مسبق؛ عالج الحجز من مساره.")
-                if c.execute("SELECT 1 FROM reservation_deposits WHERE reservation_id=? LIMIT 1", (int(linked_reservation_id),)).fetchone():
-                    raise ValueError("لا يمكن حذف العملية لأن الحجز المرتبط به عربون أو تحصيلات مسبقة.")
-                if c.execute("SELECT 1 FROM operation_permits WHERE reservation_id=? LIMIT 1", (int(linked_reservation_id),)).fetchone():
-                    raise ValueError("لا يمكن حذف العملية لوجود إذن تشغيل مرتبط بها.")
-            if c.execute("SELECT 1 FROM refunds WHERE source_type='REVENUE' AND source_id=? LIMIT 1", (source_id,)).fetchone():
-                raise ValueError("لا يمكن حذف إيراد له مردودات مسجلة.")
-            source_date = str(source["revenue_date"])
-            # Stage321: deleting a direct kayak operation also handles every linked
-            # captain accrual and payout in the same transaction. Paid cash is never
-            # erased: its original journal remains and an exact reversal is posted.
-            assignments = c.execute("SELECT assignment_id,captain_id,rate,wage_journal_id,rate_date FROM kayak_operation_captains WHERE revenue_id=? ORDER BY assignment_id", (source_id,)).fetchall()
-            payments = []
-            # Kayak payouts are recorded per captain/day (not per individual revenue).
-            # Attach only a payout that covers this operation alone; if the payout
-            # also covers another operation, stop rather than reverse valid wages.
-            for assignment in assignments:
-                pay_day = str(assignment["rate_date"] or source_date)
-                candidates = c.execute("""SELECT * FROM captain_payments
-                    WHERE captain_id=? AND wage_type='KAYAK_DAILY' AND payment_date=?
-                      AND (revenue_id=? OR revenue_id IS NULL)
-                    ORDER BY CASE WHEN revenue_id=? THEN 0 ELSE 1 END,payment_id""",
-                    (int(assignment["captain_id"]), pay_day, source_id, source_id)).fetchall()
-                # Prefer payment rows explicitly tied to this revenue. Legacy NULL-linked
-                # daily payments retain the previous same-day reconciliation safeguard.
-                linked_candidates=[x for x in candidates if x["revenue_id"] is not None and int(x["revenue_id"])==source_id]
-                if linked_candidates:
-                    candidates=linked_candidates
-                for candidate in candidates:
-                    if c.execute("SELECT 1 FROM captain_payment_cancellations WHERE payment_id=?", (int(candidate["payment_id"]),)).fetchone():
-                        continue
-                    if int(candidate["payment_id"]) not in {int(x["payment_id"]) for x in payments}:
-                        payments.append(candidate)
-            linked_dates = [str(x["rate_date"] or source_date) for x in assignments]
-            linked_dates += [str(x["payment_date"]) for x in payments]
-            for linked_date in linked_dates:
-                if c.execute("SELECT 1 FROM accounting_periods WHERE status='CLOSED' AND date_from<=? AND date_to>=? LIMIT 1", (linked_date, linked_date)).fetchone():
-                    raise ValueError("لا يمكن حذف العملية لأن أحد قيود ريت الكباتن أو صرفه يقع داخل فترة محاسبية مقفلة.")
-            # Do not silently remove already corrected accounting records.
-            assignment_journals = [int(x["wage_journal_id"]) for x in assignments if x["wage_journal_id"] is not None]
-            payment_journals = []
-            for payment in payments:
-                pid = int(payment["payment_id"])
-                if c.execute("SELECT 1 FROM captain_payment_cancellations WHERE payment_id=?", (pid,)).fetchone():
-                    continue
-                if c.execute("SELECT 1 FROM captain_payment_corrections WHERE payment_id=?", (pid,)).fetchone():
-                    raise ValueError("يوجد صرف كابتن مرتبط سبق تصحيحه؛ يلزم مراجعته قبل حذف العملية.")
-                if payment["expense_id"] is not None:
-                    raise ValueError("يوجد صرف كابتن مرتبط بمصروف مباشر؛ يلزم مراجعته قبل حذف العملية.")
-                expected = "KAYAK_WAGE_SETTLEMENT" if payment["wage_type"] == "KAYAK_DAILY" else "ROWING_WAGE_SETTLEMENT"
-                journals = c.execute("SELECT * FROM journal_entries WHERE transaction_type=? AND reference_id=? AND is_posted=1", (expected, pid)).fetchall()
-                if len(journals) != 1:
-                    raise ValueError("تعذر التحقق من قيد صرف أحد الكباتن؛ لم يتم حذف أي بيانات.")
-                original = journals[0]
-                lines = c.execute("SELECT account_code,debit,credit FROM journal_lines WHERE journal_id=? ORDER BY line_id", (int(original["journal_id"]),)).fetchall()
-                amount = round(float(payment["amount"]), 2)
-                debit = round(sum(float(x["debit"]) for x in lines), 2)
-                credit = round(sum(float(x["credit"]) for x in lines), 2)
-                if len(lines) != 2 or debit <= 0 or abs(debit-credit) > .009 or abs(debit-amount) > .009:
-                    raise ValueError("قيد صرف أحد الكباتن غير متوازن أو لا يطابق المبلغ؛ لم يتم حذف أي بيانات.")
-                # A daily payout is safe to reverse only when it equals the
-                # selected operation's accrual and there are no other same-day
-                # assignments for that captain.
-                linked_assignment = next((a for a in assignments if int(a["captain_id"]) == int(payment["captain_id"])), None)
-                pay_day = str(payment["payment_date"])
-                operation_amount = round(sum(float(a["rate"]) for a in assignments if int(a["captain_id"]) == int(payment["captain_id"])), 2)
-                if payment["revenue_id"] is not None and int(payment["revenue_id"])==source_id:
-                    # New workflow: one payment row per revenue/captain pair.
-                    if abs(amount-operation_amount) > .009:
-                        raise ValueError("مبلغ الصرف المرتبط بالإيراد لا يطابق ريت الكابتن في هذه العملية؛ لم يتم حذف أي بيانات.")
-                else:
-                    daily_amount = round(float(c.execute("SELECT COALESCE(SUM(k.rate),0) FROM kayak_operation_captains k JOIN revenues r ON r.revenue_id=k.revenue_id WHERE k.captain_id=? AND date(COALESCE(k.rate_date,r.revenue_date))=date(?)", (int(payment["captain_id"]), pay_day)).fetchone()[0] or 0), 2)
-                    if abs(daily_amount-operation_amount) > .009 or abs(amount-operation_amount) > .009:
-                        raise ValueError("تم صرف ريت الكابتن عن أكثر من عملية في هذا اليوم؛ لا يمكن حذف عملية واحدة آليًا حتى لا نلغي مستحقات عمليات صحيحة. صحح تسوية اليوم أولًا.")
-                payment_journals.append((payment, original, lines))
-            all_linked_journals = assignment_journals + [int(x[1]["journal_id"]) for x in payment_journals]
-            if all_linked_journals:
-                marks = ",".join("?" for _ in all_linked_journals)
-                if c.execute(f"SELECT 1 FROM journal_corrections WHERE original_journal_id IN ({marks}) OR reversal_journal_id IN ({marks}) LIMIT 1", all_linked_journals + all_linked_journals).fetchone():
-                    raise ValueError("يوجد قيد ريت خضع لتسوية أو عكس محاسبي؛ يلزم فحصه قبل حذف العملية.")
-            # Reverse paid cash transactions; keep original payment and journal as audit history.
-            cancellation_day = date.today().isoformat()
-            c.execute("""CREATE TABLE IF NOT EXISTS captain_payment_cancellations(
-                cancellation_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                payment_id INTEGER NOT NULL UNIQUE REFERENCES captain_payments(payment_id),
-                cancellation_date TEXT NOT NULL, reason TEXT NOT NULL,
-                original_amount REAL NOT NULL, original_journal_id INTEGER NOT NULL REFERENCES journal_entries(journal_id),
-                reversal_journal_id INTEGER NOT NULL UNIQUE REFERENCES journal_entries(journal_id),
-                created_by INTEGER REFERENCES users(user_id), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
-            for payment, original, lines in payment_journals:
-                pid = int(payment["payment_id"])
-                reversal_lines = [(x["account_code"], float(x["credit"]), float(x["debit"])) for x in lines]
-                reversal_id = post_journal(c, cancellation_day, "CAPTAIN_PAYMENT_CANCELLATION", pid,
-                    f"عكس صرف أجر الكابتن بسبب حذف إيراد كاياك رقم {source_id}", reversal_lines, user_id)
-                c.execute("INSERT INTO captain_payment_cancellations(payment_id,cancellation_date,reason,original_amount,original_journal_id,reversal_journal_id,created_by) VALUES(?,?,?,?,?,?,?)",
-                    (pid, cancellation_day, f"إلغاء تلقائي تابع لحذف إيراد الكاياك رقم {source_id}", round(float(payment["amount"]),2), int(original["journal_id"]), int(reversal_id), user_id))
-                c.execute("UPDATE captain_payments SET revenue_id=NULL,notes=CASE WHEN COALESCE(notes,'')='' THEN ? ELSE notes || ' | ' || ? END WHERE payment_id=?",
-                    (f"ملغي بسبب حذف إيراد {source_id}", f"ملغي بسبب حذف إيراد {source_id}", pid))
-            # Previously cancelled payouts are also detached from the revenue while
-            # their immutable payment/cancellation history remains available.
-            if payments:
-                c.executemany("UPDATE captain_payments SET revenue_id=NULL WHERE payment_id=?", [(int(x["payment_id"]),) for x in payments])
-            # Remove assignment rows first because they hold the journal foreign key,
-            # then remove the now-unreferenced accrual journal headers/lines.
-            c.execute("DELETE FROM kayak_operation_captains WHERE revenue_id=?", (source_id,))
-            for jid in assignment_journals:
-                c.execute("DELETE FROM journal_entries WHERE journal_id=?", (jid,))
-            source_date = str(source["revenue_date"])
-            closed = c.execute("SELECT 1 FROM accounting_periods WHERE status='CLOSED' AND date_from<=? AND date_to>=? LIMIT 1", (source_date, source_date)).fetchone()
-            if closed:
-                raise ValueError("لا يمكن حذف عملية تقع داخل فترة محاسبية مقفلة.")
-
-            collections = c.execute("SELECT collection_id, collection_date FROM waffarha_collections WHERE revenue_id=?", (source_id,)).fetchall()
-            for collection in collections:
-                d = str(collection["collection_date"])
-                if c.execute("SELECT 1 FROM accounting_periods WHERE status='CLOSED' AND date_from<=? AND date_to>=? LIMIT 1", (d, d)).fetchone():
-                    raise ValueError("لا يمكن حذف الإيراد لأن أحد تحصيلاته يقع داخل فترة محاسبية مقفلة.")
-
-            journal_ids = [r[0] for r in c.execute(
-                "SELECT journal_id FROM journal_entries WHERE reference_id=? AND transaction_type IN ('REVENUE','WAFFARHA_RECEIVABLE')",
-                (source_id,)).fetchall()]
-            journal_ids.extend(assignment_journals)
-            collection_ids = [int(r["collection_id"]) for r in collections]
-            if collection_ids:
-                marks = ",".join("?" for _ in collection_ids)
-                journal_ids.extend(r[0] for r in c.execute(
-                    f"SELECT journal_id FROM journal_entries WHERE reference_id IN ({marks}) AND transaction_type IN ('WAFFARHA_COLLECTION','WAFFARHA_RECOGNITION')",
-                    collection_ids).fetchall())
-            journal_ids = sorted(set(int(x) for x in journal_ids))
-            if journal_ids:
-                marks = ",".join("?" for _ in journal_ids)
-                if c.execute(f"SELECT 1 FROM journal_corrections WHERE original_journal_id IN ({marks}) OR reversal_journal_id IN ({marks}) LIMIT 1", journal_ids + journal_ids).fetchone():
-                    raise ValueError("لا يمكن حذف إيراد له قيود خضعت لتسوية أو عكس محاسبي.")
-            c.execute("DELETE FROM waffarha_collections WHERE revenue_id=?", (source_id,))
-            if journal_ids:
-                c.executemany("DELETE FROM journal_entries WHERE journal_id=?", [(jid,) for jid in journal_ids])
-            c.execute("DELETE FROM revenues WHERE revenue_id=?", (source_id,))
-            if linked_reservation_id is not None:
-                c.execute("DELETE FROM reservations WHERE reservation_id=?", (int(linked_reservation_id),))
-            audit(c, user_id, "DELETE_WITH_LINKS", "revenues", source_id,
-                  f"backup={backup_path}; deleted_journal_ids={journal_ids}; deleted_collections={collection_ids}")
-            return {"source_type": source_type, "source_id": source_id,
-                    "journal_count": len(journal_ids), "backup_path": str(backup_path)}
-
-        source = c.execute("SELECT * FROM expenses WHERE expense_id=?", (source_id,)).fetchone()
-        if not source:
-            raise ValueError("المصروف المطلوب غير موجود.")
-        if c.execute("SELECT 1 FROM captain_payments WHERE expense_id=? LIMIT 1", (source_id,)).fetchone():
-            raise ValueError("لا يمكن حذف مصروف مرتبط بمستحقات أو مدفوعات كباتن.")
-        source_date = str(source["expense_date"])
-        if c.execute("SELECT 1 FROM accounting_periods WHERE status='CLOSED' AND date_from<=? AND date_to>=? LIMIT 1", (source_date, source_date)).fetchone():
-            raise ValueError("لا يمكن حذف عملية تقع داخل فترة محاسبية مقفلة.")
-        journal_ids = [int(r[0]) for r in c.execute(
-            "SELECT journal_id FROM journal_entries WHERE transaction_type='EXPENSE' AND reference_id=?",
-            (source_id,)).fetchall()]
-        if journal_ids:
-            marks = ",".join("?" for _ in journal_ids)
-            if c.execute(f"SELECT 1 FROM journal_corrections WHERE original_journal_id IN ({marks}) OR reversal_journal_id IN ({marks}) LIMIT 1", journal_ids + journal_ids).fetchone():
-                raise ValueError("لا يمكن حذف مصروف له قيود خضعت لتسوية أو عكس محاسبي.")
-        if journal_ids:
-            c.executemany("DELETE FROM journal_entries WHERE journal_id=?", [(jid,) for jid in journal_ids])
-        c.execute("DELETE FROM expenses WHERE expense_id=?", (source_id,))
-        audit(c, user_id, "DELETE_WITH_LINKS", "expenses", source_id,
-              f"backup={backup_path}; deleted_journal_ids={journal_ids}")
-        return {"source_type": source_type, "source_id": source_id,
-                "journal_count": len(journal_ids), "backup_path": str(backup_path)}
+        source=c.execute(f"SELECT * FROM {table} WHERE {pk}=?",(sid,)).fetchone()
+        if not source: raise ValueError("السجل المالي المطلوب غير موجود.")
+        if source_type=="REVENUE" and int(source["is_cancelled"] or 0): raise ValueError("الإيراد ملغى بالفعل.")
+        if source_type=="EXPENSE" and int(source["is_cancelled"] or 0): raise ValueError("المصروف ملغى بالفعل.")
+        source_day=str(source[date_col])
+        if c.execute("SELECT 1 FROM accounting_periods WHERE status='CLOSED' AND date_from<=? AND date_to>=? LIMIT 1",(source_day,source_day)).fetchone():
+            raise ValueError("لا يمكن إلغاء عملية داخل فترة محاسبية مقفلة.")
+        if c.execute("SELECT 1 FROM accounting_periods WHERE status='CLOSED' AND date_from<=? AND date_to>=? LIMIT 1",(day,day)).fetchone():
+            raise ValueError("تاريخ الإلغاء يقع داخل فترة محاسبية مقفلة.")
+        if c.execute("SELECT 1 FROM financial_source_cancellations WHERE source_type=? AND source_id=?",(source_type,sid)).fetchone():
+            raise ValueError("هذه العملية ملغاة بالفعل.")
+        if source_type=="REVENUE":
+            linked=[]
+            if c.execute("SELECT 1 FROM refunds WHERE source_type='REVENUE' AND source_id=? LIMIT 1",(sid,)).fetchone(): linked.append("مردودات")
+            if c.execute("SELECT 1 FROM waffarha_collections WHERE revenue_id=? LIMIT 1",(sid,)).fetchone(): linked.append("تحصيلات وافرها")
+            if c.execute("SELECT 1 FROM operation_permits WHERE reservation_id=? LIMIT 1",(source["reservation_id"],)).fetchone() if source["reservation_id"] is not None else False: linked.append("أذون تشغيل")
+            if source["reservation_id"] is not None:
+                reservation=c.execute("SELECT notes FROM reservations WHERE reservation_id=?",(int(source["reservation_id"]),)).fetchone()
+                direct=bool(reservation and str(reservation["notes"] or "").startswith("نوع العملية:"))
+                if not direct: linked.append("حجز مسبق")
+            if linked: raise ValueError("لا يمكن إلغاء الإيراد قبل معالجة ارتباطاته التابعة: "+"، ".join(linked)+". لم يتم حذف أو تعديل أي سجل.")
+        else:
+            if c.execute("SELECT 1 FROM captain_payments WHERE expense_id=? LIMIT 1",(sid,)).fetchone():
+                raise ValueError("لا يمكن إلغاء مصروف مرتبط بأجور أو مدفوعات كباتن. لم يتم تعديل أي سجل.")
+        journals=[]
+        for ttype in types:
+            journals.extend(int(r[0]) for r in c.execute("SELECT journal_id FROM journal_entries WHERE transaction_type=? AND reference_id=? AND is_posted=1 ORDER BY journal_id",(ttype,sid)).fetchall())
+        journals=list(dict.fromkeys(journals))
+        if not journals: raise ValueError("لم يتم العثور على قيد أصلي نشط للعملية؛ لم يتم تعديل أي سجل.")
+        marks=','.join('?' for _ in journals)
+        if c.execute(f"SELECT 1 FROM journal_corrections WHERE original_journal_id IN ({marks}) OR reversal_journal_id IN ({marks}) LIMIT 1",journals+journals).fetchone():
+            raise ValueError("القيد مرتبط بتصحيح محاسبي سابق؛ يلزم فحصه قبل الإلغاء.")
+        for jid in journals:
+            jr=c.execute("SELECT journal_date FROM journal_entries WHERE journal_id=?",(jid,)).fetchone()
+            if c.execute("SELECT 1 FROM accounting_periods WHERE status='CLOSED' AND date_from<=? AND date_to>=? LIMIT 1",(str(jr["journal_date"]),str(jr["journal_date"]))).fetchone():
+                raise ValueError("لا يمكن إلغاء قيد أصلي داخل فترة محاسبية مقفلة.")
+        for jid in journals:
+            c.execute("UPDATE journal_entries SET is_posted=0 WHERE journal_id=?",(jid,))
+            audit(c,user_id,"CANCEL_ORIGINAL_JOURNAL","journal_entries",jid,f"source={source_type}:{sid}; cancellation_date={day}; reason={reason}; no_reversal=true")
+        c.execute(f"UPDATE {table} SET is_cancelled=1,cancelled_at=CURRENT_TIMESTAMP,cancellation_reason=?,cancelled_by=? WHERE {pk}=?",(reason,user_id,sid))
+        c.execute("INSERT INTO financial_source_cancellations(source_type,source_id,reversal_date,reason,reversal_journals,created_by) VALUES(?,?,?,?,?,?)",(source_type,sid,day,reason,'',user_id))
+        audit(c,user_id,"CANCEL_IN_PLACE",table,sid,f"original_journals={journals}; no_reversal=true; reason={reason}")
+        return {"source_type":source_type,"source_id":sid,"journal_count":len(journals),"original_journal_ids":journals,"cancelled":True,"backup_path":str(backup_path)}
 
 
 def list_expense_taxonomy(path=DB_PATH, include_inactive=True):
@@ -7456,6 +8865,32 @@ def save_expense_subcategory(main_category_id, name, account_code, classificatio
         elif classification in {"CAPTAIN_WAGE","TRANSFER"}:
             account_code = None
         if sub_category_id is None:
+            # Stage381: prevent active duplicate expense labels across different
+            # main categories, including Arabic variants with/without the article.
+            import re, unicodedata
+            def _expense_name_key(value):
+                text=unicodedata.normalize("NFKD",str(value or ""))
+                text="".join(ch for ch in text if not unicodedata.combining(ch))
+                text=text.replace("أ","ا").replace("إ","ا").replace("آ","ا").replace("ى","ي").replace("ة","ه")
+                text=text.replace("ال","")
+                text=re.sub(r"\s+","",text).casefold()
+                return text
+            wanted=_expense_name_key(name)
+            # The known duplicated crew allowance label is one logical item even
+            # when legacy spelling used the Arabic definite article.
+            duplicates=[]
+            if wanted == "بدلبحاره":
+                existing_rows=c.execute("SELECT sub_category_id,main_category_id,sub_category_name,is_active FROM expense_subcategories ORDER BY sub_category_id").fetchall()
+                duplicates=[r for r in existing_rows if _expense_name_key(r["sub_category_name"])=="بدلبحاره"]
+            if duplicates:
+                # Reuse the original ID so old expenses and journal links remain intact.
+                chosen=next((r for r in duplicates if int(r["is_active"] or 0)==1),duplicates[0])
+                sid=int(chosen["sub_category_id"])
+                c.execute("UPDATE expense_subcategories SET is_active=1 WHERE sub_category_id=?",(sid,))
+                for duplicate in duplicates:
+                    if int(duplicate["sub_category_id"])!=sid:
+                        c.execute("UPDATE expense_subcategories SET is_active=0 WHERE sub_category_id=?",(int(duplicate["sub_category_id"]),))
+                return sid
             cur = c.execute("""INSERT INTO expense_subcategories
                 (main_category_id,sub_category_name,account_code,classification)
                 VALUES(?,?,?,?)""", (int(main_category_id),name,account_code,classification))
@@ -7486,6 +8921,23 @@ def set_expense_taxonomy_active(kind, record_id, active, path=DB_PATH):
     if table is None:
         raise ValueError("نوع البند غير صحيح.")
     with get_connection(path) as c:
+        if kind == "SUB" and active:
+            row=c.execute("SELECT sub_category_name FROM expense_subcategories WHERE sub_category_id=?",(int(record_id),)).fetchone()
+            if row is None: raise ValueError("البند غير موجود.")
+            import re, unicodedata
+            def _expense_name_key(value):
+                text=unicodedata.normalize("NFKD",str(value or ""))
+                text="".join(ch for ch in text if not unicodedata.combining(ch))
+                text=text.replace("أ","ا").replace("إ","ا").replace("آ","ا").replace("ى","ي").replace("ة","ه")
+                text=text.replace("ال","")
+                text=re.sub(r"\s+","",text).casefold()
+                return text
+            target=_expense_name_key(row["sub_category_name"])
+            if target == "بدلبحاره":
+                all_rows=c.execute("SELECT sub_category_id,sub_category_name FROM expense_subcategories WHERE sub_category_id<>?",(int(record_id),)).fetchall()
+                for other in all_rows:
+                    if _expense_name_key(other["sub_category_name"])=="بدلبحاره":
+                        c.execute("UPDATE expense_subcategories SET is_active=0 WHERE sub_category_id=?",(int(other["sub_category_id"]),))
         c.execute(f"UPDATE {table} SET is_active=? WHERE {key}=?", (1 if active else 0,int(record_id)))
         if c.total_changes < 1:
             raise ValueError("البند غير موجود.")
@@ -7695,6 +9147,155 @@ def kayak_owners_list(path=DB_PATH, include_inactive=False):
             (1 if include_inactive else 0,)).fetchall()]
 
 
+
+def list_academy_shareholders(active_only=False, path=DB_PATH):
+    """Return the academy's non-posting governance and shareholding register."""
+    sql="SELECT * FROM academy_shareholders"
+    if active_only: sql += " WHERE is_active=1"
+    sql += " ORDER BY is_active DESC,full_name COLLATE NOCASE,shareholder_id"
+    with get_connection(path) as c:
+        rows=[dict(r) for r in c.execute(sql)]
+    for row in rows:
+        row["total_value"]=round(float(row.get("share_count") or 0)*float(row.get("share_value") or 0),2)
+    return rows
+
+
+def save_academy_shareholder(data, user_id=None, shareholder_id=None, path=DB_PATH):
+    """Create or edit a board/investor register row; intentionally creates no journal."""
+    name=" ".join(str(data.get("full_name") or "").split())
+    kind=str(data.get("member_type") or "مستثمر").strip()
+    if len(name)<3: raise ValueError("اسم عضو مجلس الإدارة أو المستثمر مطلوب.")
+    if kind not in {"عضو مجلس إدارة","مستثمر","شريك"}: raise ValueError("نوع العضوية غير صحيح.")
+    count=int(data.get("share_count") or 0)
+    value=round(float(data.get("share_value") or 0),2)
+    if count<0 or value<0 or not math.isfinite(value): raise ValueError("عدد الأسهم وقيمة السهم يجب ألا يكونا سالبين.")
+    joined=data.get("joined_date") or None
+    with get_connection(path) as c:
+        c.execute("BEGIN IMMEDIATE")
+        if shareholder_id:
+            old=c.execute("SELECT shareholder_id,share_count FROM academy_shareholders WHERE shareholder_id=?",(int(shareholder_id),)).fetchone()
+            if not old: raise ValueError("سجل المساهم غير موجود.")
+            if int(old["share_count"])!=count and c.execute("SELECT 1 FROM shareholder_transfers WHERE from_shareholder_id=? OR to_shareholder_id=? LIMIT 1",(int(shareholder_id),int(shareholder_id))).fetchone():
+                raise ValueError("لا يجوز تعديل رصيد الأسهم يدوياً بعد وجود تحويلات؛ استخدم سجل تحويل الملكية للحفاظ على التاريخ.")
+            c.execute("""UPDATE academy_shareholders SET full_name=?,member_type=?,phone=?,email=?,address=?,national_id=?,
+                share_count=?,share_value=?,joined_date=?,notes=?,updated_at=CURRENT_TIMESTAMP WHERE shareholder_id=?""",
+                (name,kind,data.get("phone"),data.get("email"),data.get("address"),str(data.get("national_id") or "").strip() or None,count,value,joined,data.get("notes"),int(shareholder_id)))
+            sid=int(shareholder_id); action="EDIT"
+        else:
+            cur=c.execute("""INSERT INTO academy_shareholders(full_name,member_type,phone,email,address,national_id,share_count,share_value,joined_date,notes,created_by)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?)""",(name,kind,data.get("phone"),data.get("email"),data.get("address"),str(data.get("national_id") or "").strip() or None,count,value,joined,data.get("notes"),user_id))
+            sid=int(cur.lastrowid); action="CREATE"
+        audit(c,user_id,action,"academy_shareholders",sid,f"{name};type={kind};shares={count};share_value={value}")
+        return sid
+
+
+def deactivate_academy_shareholder(shareholder_id, user_id=None, path=DB_PATH):
+    with get_connection(path) as c:
+        c.execute("BEGIN IMMEDIATE")
+        row=c.execute("SELECT full_name FROM academy_shareholders WHERE shareholder_id=?",(int(shareholder_id),)).fetchone()
+        if not row: raise ValueError("سجل المساهم غير موجود.")
+        c.execute("UPDATE academy_shareholders SET is_active=0,updated_at=CURRENT_TIMESTAMP WHERE shareholder_id=?",(int(shareholder_id),))
+        audit(c,user_id,"DEACTIVATE","academy_shareholders",int(shareholder_id),str(row["full_name"]))
+
+
+
+def _governance_iso_date(value, label):
+    try: parsed=date.fromisoformat(str(value))
+    except (TypeError,ValueError): raise ValueError(f"{label} غير صحيح؛ استخدم YYYY-MM-DD.")
+    if parsed.isoformat()!=str(value): raise ValueError(f"{label} غير صحيح؛ استخدم YYYY-MM-DD.")
+    return str(value)
+
+
+def list_shareholder_transfers(date_from=None, date_to=None, path=DB_PATH):
+    sql = 'SELECT t.*,s.full_name AS from_name,b.full_name AS to_name FROM shareholder_transfers t JOIN academy_shareholders s ON s.shareholder_id=t.from_shareholder_id JOIN academy_shareholders b ON b.shareholder_id=t.to_shareholder_id WHERE 1=1'
+    args=[]
+    if date_from: sql+=' AND t.transfer_date>=?'; args.append(date_from)
+    if date_to: sql+=' AND t.transfer_date<=?'; args.append(date_to)
+    sql+=' ORDER BY t.transfer_date DESC,t.transfer_id DESC'
+    with get_connection(path) as c: return [dict(r) for r in c.execute(sql,args)]
+
+
+def record_shareholder_transfer(data, user_id=None, path=DB_PATH):
+    seller=int(data.get('from_shareholder_id') or 0); buyer=int(data.get('to_shareholder_id') or 0); count=int(data.get('share_count') or 0)
+    price=round(float(data.get('price_per_share') or 0),2); day=_governance_iso_date(data.get('transfer_date'),'تاريخ تحويل الملكية')
+    if seller<=0 or buyer<=0 or seller==buyer: raise ValueError('يجب اختيار بائع ومشترٍ مختلفين.')
+    if count<=0 or price<0 or not math.isfinite(price): raise ValueError('عدد الأسهم يجب أن يكون موجباً وسعر السهم غير سالب.')
+    with get_connection(path) as c:
+        c.execute('BEGIN IMMEDIATE')
+        src=c.execute('SELECT * FROM academy_shareholders WHERE shareholder_id=? AND is_active=1',(seller,)).fetchone()
+        dst=c.execute('SELECT * FROM academy_shareholders WHERE shareholder_id=? AND is_active=1',(buyer,)).fetchone()
+        if not src or not dst: raise ValueError('البائع والمشتري يجب أن يكونا مسجلين ونشطين.')
+        if int(src['share_count'])<count: raise ValueError('عدد الأسهم المطلوب تحويلها أكبر من رصيد البائع الحالي.')
+        c.execute('UPDATE academy_shareholders SET share_count=share_count-?,updated_at=CURRENT_TIMESTAMP WHERE shareholder_id=?',(count,seller))
+        c.execute('UPDATE academy_shareholders SET share_count=share_count+?,updated_at=CURRENT_TIMESTAMP WHERE shareholder_id=?',(count,buyer))
+        total=round(count*price,2)
+        cur=c.execute('INSERT INTO shareholder_transfers(transfer_date,from_shareholder_id,to_shareholder_id,share_count,price_per_share,total_value,document_no,notes,created_by) VALUES(?,?,?,?,?,?,?,?,?)',(day,seller,buyer,count,price,total,data.get('document_no'),data.get('notes'),user_id))
+        tid=int(cur.lastrowid); audit(c,user_id,'TRANSFER','shareholder_transfers',tid,f'from={seller};to={buyer};shares={count};value={total}'); return tid
+
+
+def list_capital_movements(date_from=None, date_to=None, shareholder_id=None, path=DB_PATH):
+    sql='SELECT m.*,s.full_name FROM capital_movements m JOIN academy_shareholders s ON s.shareholder_id=m.shareholder_id WHERE 1=1'; args=[]
+    if date_from: sql+=' AND m.movement_date>=?'; args.append(date_from)
+    if date_to: sql+=' AND m.movement_date<=?'; args.append(date_to)
+    if shareholder_id: sql+=' AND m.shareholder_id=?'; args.append(int(shareholder_id))
+    sql+=' ORDER BY m.movement_date DESC,m.movement_id DESC'
+    with get_connection(path) as c: return [dict(r) for r in c.execute(sql,args)]
+
+
+def record_capital_movement(data, user_id=None, path=DB_PATH):
+    sid=int(data.get('shareholder_id') or 0); kind=str(data.get('movement_type') or '').upper(); amount=round(float(data.get('amount') or 0),2)
+    day=_governance_iso_date(data.get('movement_date'),'تاريخ حركة رأس المال')
+    if sid<=0: raise ValueError('اختر المساهم.')
+    if kind not in {'CONTRIBUTION','WITHDRAWAL'}: raise ValueError('نوع حركة رأس المال غير صحيح.')
+    if amount<=0 or not math.isfinite(amount): raise ValueError('المبلغ يجب أن يكون أكبر من صفر.')
+    with get_connection(path) as c:
+        c.execute('BEGIN IMMEDIATE')
+        if not c.execute('SELECT 1 FROM academy_shareholders WHERE shareholder_id=?',(sid,)).fetchone(): raise ValueError('المساهم غير موجود.')
+        cur=c.execute('INSERT INTO capital_movements(shareholder_id,movement_type,movement_date,amount,payment_method,reference_no,document_no,approval_status,notes,created_by) VALUES(?,?,?,?,?,?,?,?,?,?)',(sid,kind,day,amount,str(data.get('payment_method') or 'نقدي'),data.get('reference_no'),data.get('document_no'),str(data.get('approval_status') or 'PENDING'),data.get('notes'),user_id))
+        mid=int(cur.lastrowid); audit(c,user_id,'CREATE','capital_movements',mid,f'{kind};shareholder={sid};amount={amount}'); return mid
+
+
+def set_capital_movement_status(movement_id, status, user_id=None, path=DB_PATH):
+    status=str(status or '').upper()
+    if status not in {'APPROVED','REJECTED','PENDING'}: raise ValueError('حالة الاعتماد غير صحيحة.')
+    with get_connection(path) as c:
+        c.execute('BEGIN IMMEDIATE')
+        if not c.execute('SELECT 1 FROM capital_movements WHERE movement_id=?',(int(movement_id),)).fetchone(): raise ValueError('حركة رأس المال غير موجودة.')
+        c.execute('UPDATE capital_movements SET approval_status=?,approved_by=?,approved_at=CASE WHEN ?="APPROVED" THEN CURRENT_TIMESTAMP ELSE NULL END WHERE movement_id=?',(status,user_id,status,int(movement_id)))
+        audit(c,user_id,'STATUS','capital_movements',int(movement_id),status)
+
+
+def list_board_meetings(date_from=None, date_to=None, search=None, path=DB_PATH):
+    sql='SELECT * FROM board_meetings WHERE 1=1'; args=[]
+    if date_from: sql+=' AND meeting_date>=?'; args.append(date_from)
+    if date_to: sql+=' AND meeting_date<=?'; args.append(date_to)
+    if search: sql+=' AND (meeting_no LIKE ? OR chairperson LIKE ? OR attendees LIKE ? OR resolutions LIKE ?)'; args.extend([f'%{search}%']*4)
+    sql+=' ORDER BY meeting_date DESC,meeting_id DESC'
+    with get_connection(path) as c: return [dict(r) for r in c.execute(sql,args)]
+
+
+def save_board_meeting(data, user_id=None, meeting_id=None, path=DB_PATH):
+    no=' '.join(str(data.get('meeting_no') or '').split()); day=_governance_iso_date(data.get('meeting_date'),'تاريخ الاجتماع'); status=str(data.get('status') or 'مفتوح')
+    if not no: raise ValueError('رقم أو كود الاجتماع مطلوب.')
+    if status not in {'مفتوح','قيد التنفيذ','منفذ','مؤجل','ملغي'}: raise ValueError('حالة الاجتماع غير صحيحة.')
+    vals=(no,day,data.get('meeting_time'),data.get('location'),data.get('meeting_type') or 'عادي',data.get('chairperson'),data.get('attendees') or '',data.get('agenda') or '',data.get('resolutions') or '',data.get('responsible_person'),data.get('due_date') or None,status,data.get('notes'))
+    with get_connection(path) as c:
+        c.execute('BEGIN IMMEDIATE')
+        if meeting_id:
+            if not c.execute('SELECT 1 FROM board_meetings WHERE meeting_id=?',(int(meeting_id),)).fetchone(): raise ValueError('محضر الاجتماع غير موجود.')
+            c.execute('UPDATE board_meetings SET meeting_no=?,meeting_date=?,meeting_time=?,location=?,meeting_type=?,chairperson=?,attendees=?,agenda=?,resolutions=?,responsible_person=?,due_date=?,status=?,notes=?,updated_at=CURRENT_TIMESTAMP WHERE meeting_id=?',(*vals,int(meeting_id))); mid=int(meeting_id); action='EDIT'
+        else:
+            cur=c.execute('INSERT INTO board_meetings(meeting_no,meeting_date,meeting_time,location,meeting_type,chairperson,attendees,agenda,resolutions,responsible_person,due_date,status,notes,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(*vals,user_id)); mid=int(cur.lastrowid); action='CREATE'
+        audit(c,user_id,action,'board_meetings',mid,no); return mid
+
+
+def delete_board_meeting(meeting_id, user_id=None, path=DB_PATH):
+    with get_connection(path) as c:
+        c.execute('BEGIN IMMEDIATE'); row=c.execute('SELECT meeting_no FROM board_meetings WHERE meeting_id=?',(int(meeting_id),)).fetchone()
+        if not row: raise ValueError('محضر الاجتماع غير موجود.')
+        c.execute('DELETE FROM board_meetings WHERE meeting_id=?',(int(meeting_id),)); audit(c,user_id,'DELETE','board_meetings',int(meeting_id),str(row['meeting_no']))
+
+
 def add_kayak_owner(data, user_id=None, path=DB_PATH):
     name=" ".join(str(data.get("owner_name") or "").split())
     owner_type=str(data.get("owner_type") or "EXTERNAL").upper().strip()
@@ -7714,7 +9315,7 @@ def add_kayak_owner(data, user_id=None, path=DB_PATH):
             while c.execute("SELECT 1 FROM accounts WHERE account_code=?",(str(next_code),)).fetchone(): next_code+=1
             account_code=str(next_code)
             c.execute("INSERT OR IGNORE INTO accounts(account_code,account_name,account_type) VALUES('207','مستحقات أصحاب مراكب الكاياك','LIABILITY')")
-            c.execute("INSERT INTO accounts(account_code,account_name,account_type,parent_code) VALUES(?,?, 'LIABILITY','207')",
+            c.execute("INSERT INTO accounts(account_code,account_name,account_type,parent_code,system_managed) VALUES(?,?, 'LIABILITY','207',1)",
                       (account_code,"حساب مالك كاياك - "+name))
             pa=c.execute("INSERT INTO party_accounts(party_type,party_id,party_name,account_code,created_by) VALUES('OTHER',NULL,?,?,?)",
                          (name,account_code,user_id))
@@ -7838,7 +9439,7 @@ def kayak_fleet_monthly_days(month, owner_id=None, include_inactive=True, path=D
             GROUP BY b.kayak_boat_id ORDER BY o.owner_name,b.boat_code""",
             (start,end,aid,owner_id,owner_id,1 if include_inactive else 0,end,start)).fetchall()]
         revenue_days=int(c.execute("""SELECT COUNT(DISTINCT date(COALESCE(operation_date,revenue_date)))
-            FROM revenues WHERE activity_id=? AND date(COALESCE(operation_date,revenue_date)) BETWEEN date(?) AND date(?)
+            FROM revenues WHERE activity_id=? AND COALESCE(is_cancelled,0)=0 AND date(COALESCE(operation_date,revenue_date)) BETWEEN date(?) AND date(?)
               AND COALESCE(total_amount,0)>0""",(aid,start,end)).fetchone()[0] or 0)
     total=sum(int(r["operating_days"] or 0) for r in rows)
     used=sum(1 for r in rows if int(r["operating_days"] or 0)>0)
@@ -7916,18 +9517,18 @@ def _kayak_owner_month_context(date_from, date_to, path=DB_PATH):
     with get_connection(path) as c:
         activity=c.execute("SELECT activity_id FROM activities WHERE UPPER(activity_name)='KAYAKING' ORDER BY activity_id LIMIT 1").fetchone()
         aid=int(activity["activity_id"]) if activity else -1
-        gross=float(c.execute("SELECT COALESCE(SUM(total_amount),0) FROM revenues WHERE activity_id=? AND date(COALESCE(operation_date,revenue_date)) BETWEEN date(?) AND date(?)",
+        gross=float(c.execute("SELECT COALESCE(SUM(total_amount),0) FROM revenues WHERE activity_id=? AND COALESCE(is_cancelled,0)=0 AND date(COALESCE(operation_date,revenue_date)) BETWEEN date(?) AND date(?)",
                               (aid,start,end)).fetchone()[0] or 0)
         refunds=float(c.execute("""SELECT COALESCE(SUM(f.amount),0) FROM refunds f JOIN revenues r ON r.revenue_id=f.source_id
             WHERE f.source_type='REVENUE' AND r.activity_id=? AND date(f.refund_date) BETWEEN date(?) AND date(?)""",
             (aid,start,end)).fetchone()[0] or 0)
-        accrued_wages=float(c.execute("""SELECT COALESCE(SUM(p.amount),0) FROM captain_payments p
-            WHERE p.wage_type='KAYAK_DAILY' AND date(p.payment_date) BETWEEN date(?) AND date(?)
-              AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id)""",
-            (start,end)).fetchone()[0] or 0)
-        legacy_wages=float(c.execute("""SELECT COALESCE(SUM(e.amount),0) FROM expenses e
-            WHERE e.expense_account_code='5101' AND date(e.expense_date) BETWEEN date(?) AND date(?)
-              AND NOT EXISTS(SELECT 1 FROM captain_payments p WHERE p.expense_id=e.expense_id)""",(start,end)).fetchone()[0] or 0)
+        # Keep the owner settlement on exactly the same paid-wage total used by
+        # the captain wage period report. This includes unmatched historical cash
+        # payments but excludes a voucher already represented by an operation rate.
+        wage_summary=captain_wage_period_summary(start,end,path)
+        paid_kayak_wages=float(wage_summary["totals"]["kayak_paid"])
+        legacy_wage_breakdown=_kayak_legacy_paid_wage_expenses(start,end,path)
+        legacy_wages=float(legacy_wage_breakdown["included_total"])
         direct_costs=float(c.execute("""SELECT COALESCE(SUM(e.amount),0) FROM expenses e
             WHERE e.activity_id=? AND date(e.expense_date) BETWEEN date(?) AND date(?)
               AND COALESCE(e.expense_account_code,'') NOT IN ('5101','5102','5117')""",
@@ -7943,14 +9544,15 @@ def _kayak_owner_month_context(date_from, date_to, path=DB_PATH):
             WHERE (b.active_from IS NULL OR b.active_from<=?) AND (b.active_to IS NULL OR b.active_to>=?)
             GROUP BY b.kayak_boat_id ORDER BY o.owner_name,b.boat_code""",(start,end,aid,end,start)).fetchall()
         revenue_days=int(c.execute("""SELECT COUNT(DISTINCT date(COALESCE(operation_date,revenue_date)))
-            FROM revenues WHERE activity_id=? AND date(COALESCE(operation_date,revenue_date)) BETWEEN date(?) AND date(?)
+            FROM revenues WHERE activity_id=? AND COALESCE(is_cancelled,0)=0 AND date(COALESCE(operation_date,revenue_date)) BETWEEN date(?) AND date(?)
               AND COALESCE(total_amount,0)>0""",(aid,start,end)).fetchone()[0] or 0)
     total_days=sum(int(r["operating_days"] or 0) for r in ops)
     boats_used=sum(1 for r in ops if int(r["operating_days"] or 0)>0)
-    wages=round(accrued_wages+legacy_wages,2)
+    wages=round(paid_kayak_wages,2)
     net=round(gross-refunds-wages-direct_costs,2)
     return {"period_start":start,"period_end":end,"total_kayak_revenue":round(gross,2),
-            "refunds_amount":round(refunds,2),"captain_wages_amount":wages,"captain_wages_accrued":round(accrued_wages,2),
+            "refunds_amount":round(refunds,2),"captain_wages_amount":wages,"captain_wages_accrued":0.0,
+            "captain_wages_paid":wages,"captain_wages_legacy_review_only":round(legacy_wage_breakdown["excluded_total"],2),
             "captain_wages_legacy":round(legacy_wages,2),"direct_operating_costs_amount":round(direct_costs,2),
             "net_revenue":net,"total_operating_boat_days":total_days,
             "fleet_boats_used_count":boats_used,"kayak_operating_days":revenue_days,
@@ -8203,13 +9805,17 @@ def reverse_kayak_owner_settlement(settlement_id, reversal_date, reason, user_id
         paid=float(c.execute("SELECT COALESCE(SUM(amount),0) FROM kayak_owner_payments WHERE settlement_id=?",(int(settlement_id),)).fetchone()[0] or 0)
         if paid>0.009: raise ValueError("لا يمكن عكس التسوية بعد تسجيل سداد؛ اعكس مدفوعات المالك أولاً.")
         original_journal_id=int(row["journal_id"])
-    rev=reverse_journal_entry(original_journal_id,_kayak_owner_validate_date(reversal_date,"تاريخ العكس"),str(reason or "تصحيح تسوية"),user_id,path)
+    cancel_day=_kayak_owner_validate_date(reversal_date,"تاريخ الإلغاء")
     with get_connection(path) as c:
         c.execute("BEGIN IMMEDIATE")
-        c.execute("UPDATE kayak_owner_settlements SET status='REVERSED',reversal_journal_id=?,updated_at=CURRENT_TIMESTAMP WHERE settlement_id=? AND status='APPROVED'",
-                  (rev["reversal_journal_id"],int(settlement_id)))
-        audit(c,user_id,"REVERSE","kayak_owner_settlements",int(settlement_id),f"reversal_journal={rev['reversal_journal_id']}")
-    return rev
+        original=c.execute("SELECT journal_date,is_posted FROM journal_entries WHERE journal_id=?",(original_journal_id,)).fetchone()
+        if not original or not int(original['is_posted']): raise ValueError("القيد الأصلي غير موجود أو غير نشط.")
+        if c.execute("SELECT 1 FROM accounting_periods WHERE status='CLOSED' AND date_from<=? AND date_to>=? LIMIT 1",(str(original['journal_date']),str(original['journal_date']))).fetchone():
+            raise ValueError("لا يمكن إلغاء تسوية يقع قيدها الأصلي داخل فترة محاسبية مغلقة.")
+        c.execute("UPDATE journal_entries SET is_posted=0 WHERE journal_id=?",(original_journal_id,))
+        c.execute("UPDATE kayak_owner_settlements SET status='REVERSED',updated_at=CURRENT_TIMESTAMP WHERE settlement_id=? AND status='APPROVED'",(int(settlement_id),))
+        audit(c,user_id,"CANCEL_IN_PLACE","kayak_owner_settlements",int(settlement_id),f"original_journal={original_journal_id}; cancellation_date={cancel_day}; no_reversal=true; reason={reason}")
+    return {"settlement_id":int(settlement_id),"original_journal_id":original_journal_id,"reversal_journal_id":None,"cancellation_date":cancel_day}
 
 
 def kayak_owner_period_report(owner_id=None, date_from=None, date_to=None, path=DB_PATH):
@@ -8540,3 +10146,45 @@ def list_staff_final_settlements(staff_id=None,path=DB_PATH):
         if staff_id is not None: sql+=" WHERE s.staff_id=?"; args.append(int(staff_id))
         sql+=" ORDER BY s.settlement_date DESC,s.settlement_id DESC"
         return [dict(r) for r in c.execute(sql,args).fetchall()]
+
+
+def create_equipment_incident(data, user_id=None, path=DB_PATH):
+    """Record an equipment loss/damage case without posting or changing stock before approval."""
+    day=str(data.get("incident_date") or "").strip()
+    try:
+        if date.fromisoformat(day).isoformat()!=day: raise ValueError
+    except Exception:
+        raise ValueError("تاريخ الواقعة غير صحيح.")
+    party=str(data.get("party_name") or "").strip()
+    desc=str(data.get("description") or "").strip(); qty=float(data.get("quantity") or 0)
+    due=round(float(data.get("compensation_due") or 0),2); received=round(float(data.get("compensation_received") or 0),2)
+    if not party or not desc: raise ValueError("اسم المسؤول ووصف الواقعة حقول مطلوبة.")
+    if qty<=0 or due<0 or received<0 or received>due+0.01: raise ValueError("راجع الكمية وقيمة التعويض والمبلغ المحصل.")
+    asset_id=data.get("asset_id") or None; equipment_id=data.get("equipment_id") or None
+    if bool(asset_id)==bool(equipment_id): raise ValueError("اختر المعدة من سجل الأصول أو سجل المخزون فقط.")
+    with get_connection(path) as c:
+        c.execute("BEGIN IMMEDIATE")
+        if asset_id:
+            row=c.execute("SELECT asset_name,quantity,acquisition_cost,asset_account_code FROM fixed_assets WHERE asset_id=? AND is_active=1",(int(asset_id),)).fetchone()
+        else:
+            row=c.execute("SELECT equipment_name,quantity,opening_unit_cost,NULL FROM equipment_inventory WHERE equipment_id=?",(int(equipment_id),)).fetchone()
+        if not row: raise ValueError("المعدة المحددة غير موجودة أو غير نشطة.")
+        if qty>float(row[1] or 0)+0.0001: raise ValueError("الكمية المتأثرة أكبر من الكمية المسجلة حالياً.")
+        unit_cost=data.get("unit_cost")
+        if unit_cost in (None,""): unit_cost=(float(row[2] or 0)/max(float(row[1] or 1),1) if asset_id else row[2])
+        unit_cost=None if unit_cost in (None,"") else round(float(unit_cost),2)
+        carrying=data.get("carrying_value")
+        carrying=round(float(carrying),2) if carrying not in (None,"") else None
+        cur=c.execute("""INSERT INTO equipment_incidents(incident_date,party_name,party_type,activity_name,incident_type,item_type,asset_id,equipment_id,item_name,quantity,unit_cost,carrying_value,compensation_due,compensation_received,receipt_date,receipt_method,description,accounting_status,approval_status,notes,created_by)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'PENDING_REVIEW','DRAFT',?,?)""",
+          (day,party,data.get("party_type") or "CUSTOMER",data.get("activity_name") or "",data.get("incident_type") or "LOSS",
+           "ASSET" if asset_id else "INVENTORY",int(asset_id) if asset_id else None,int(equipment_id) if equipment_id else None,
+           str(row[0]),qty,unit_cost,carrying,due,received,data.get("receipt_date") or None,data.get("receipt_method") or None,desc,str(data.get("notes") or ""),user_id))
+        incident_id=int(cur.lastrowid)
+        audit(c,user_id,"CREATE","equipment_incidents",incident_id,f"item={row[0]};qty={qty};due={due};received={received};status=PENDING_REVIEW")
+        return {"incident_id":incident_id,"item_name":str(row[0]),"quantity":qty,"compensation_due":due,"compensation_received":received,"net_uncollected":round(due-received,2),"accounting_status":"PENDING_REVIEW","approval_status":"DRAFT"}
+
+def equipment_incident_report(date_from=None,date_to=None,party_name=None,path=DB_PATH):
+    with get_connection(path) as c:
+        rows=[dict(r) for r in c.execute("""SELECT * FROM equipment_incidents WHERE (? IS NULL OR incident_date>=?) AND (? IS NULL OR incident_date<=?) AND (? IS NULL OR party_name LIKE ?) ORDER BY incident_date DESC,incident_id DESC""",(date_from,date_from,date_to,date_to,party_name,f"%{party_name}%" if party_name else None))]
+    return {"rows":rows,"count":len(rows),"total_due":round(sum(float(r['compensation_due'] or 0) for r in rows),2),"total_received":round(sum(float(r['compensation_received'] or 0) for r in rows),2),"total_outstanding":round(sum(float(r['compensation_due'] or 0)-float(r['compensation_received'] or 0) for r in rows),2)}

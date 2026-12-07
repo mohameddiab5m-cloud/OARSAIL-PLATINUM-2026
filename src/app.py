@@ -6,10 +6,11 @@ from pathlib import Path
 import sqlite3, json, inspect, shutil, ast, calendar
 import os, sys, webbrowser
 import database as db
+import document_archive as docarc
 import whatsapp_center as wa
 import security_adapter as security
 
-COLORS={"navy":"#123047","blue":"#1f5878","bg":"#edf2f6","white":"#ffffff","muted":"#617585","line":"#d5dfe6"}
+COLORS={"navy":"#003E68","blue":"#279ACF","bg":"#9DD8F2","white":"#ffffff","muted":"#617585","line":"#79BFE0"}
 
 def account_display_label(account_code, account_name):
     """Consistent bank/account label across every form and selector."""
@@ -18,6 +19,44 @@ def account_display_label(account_code, account_name):
     if code == "102":
         return "102 - بنك كريدي أجريكول مصر | حساب الأكاديمية: 11018180253912"
     return f"{code} - {name}"
+
+def report_display_text(value):
+    """Hide internal account/item codes in human-facing reports only."""
+    import re
+    text=str(value or "")
+    names={"101":"الصندوق النقدي","102":"بنك كريدي أجريكول مصر","103":"البنك الآخر","104":"فودافون كاش",
+           "203":"مستحقات وفرها","401":"إيرادات التجديف","402":"إيرادات الكاياك","403":"إيرادات تأجير المراكب",
+           "404":"إيرادات الاشتراكات","405":"إيرادات وفرها","406":"إيرادات الإرغوميتر","407":"إيرادات SUP",
+           "5101":"أجور كباتن الكاياك اليومية","5102":"أجور كباتن التجديف الشهرية","5103":"رواتب الإدارة والموظفين",
+           "5104":"أجور العمالة والبحارة والصيانة","5116":"تأجير مراكب من الغير","5117":"حصة ملاك مراكب الكاياك",
+           "5200":"مصروفات تشغيل النشاط والصيانة","5300":"مصروفات إدارية وعمومية","5400":"مصروفات التسويق والإعلان",
+           "5500":"مصروفات بنكية ورسوم دفع","5600":"مصروفات الإهلاك","5700":"أتعاب مهنية وقانونية",
+           "5800":"رسوم حكومية وتراخيص","5900":"مصروفات التأمين","6000":"مصروفات متنوعة",
+           "6200":"مصروفات تشغيلية عامة","6201":"عمولات منصات التحصيل","6202":"أتعاب المحاسب القانوني",
+           "1501":"أصول مراكب","1502":"أصول معدات رياضية","1503":"أصول أجهزة وأثاث","1504":"أصول وتجهيزات",
+           "1591":"مجمع الإهلاك","3090":"الأرصدة الافتتاحية"}
+    if text.strip() in names:
+        return names[text.strip()]
+    for code,name in sorted(names.items(),key=lambda x:-len(x[0])):
+        text=re.sub(rf"(?<!\d){code}\s*[—–-]\s*","",text)
+        text=re.sub(rf"(حساب(?: التحصيل)?|الحساب)\s*{code}(?!\d)",rf"\1 {name}",text)
+    text=re.sub(r"(?<![\d/])\b\d{3,12}\s*[—–-]\s*(?=\D)","",text)
+    return text.strip()
+
+
+def report_visible_tree_columns(tree):
+    """Exclude internal account/item code columns from report presentation."""
+    all_keys=list(tree["columns"])
+    visible=[]
+    for index,key in enumerate(all_keys):
+        heading=str(tree.heading(key,"text") or "")
+        normalized=str(key).casefold()
+        if normalized in {"account_code","asset_code","item_code","code","account_id"} or "كود" in heading:
+            continue
+        visible.append((key,index))
+    visible=list(reversed(visible))
+    return [x[0] for x in visible],[x[1] for x in visible]
+
 
 def rtl_text(value):
     """Shape Arabic text for correct connected glyphs and right-to-left display."""
@@ -39,14 +78,23 @@ def apply_rtl_widget_tree(root):
         pass
     try:
         if isinstance(root, ttk.Treeview):
+            # Keep logical source strings separately: Tk needs shaped glyphs for
+            # on-screen display, while HTML/PDF must receive the original Unicode
+            # text or browsers may apply bidi a second time and reverse Arabic.
+            raw_headings = getattr(root, "_oarsail_raw_headings", {})
             for column in root["columns"]:
                 value = root.heading(column, "text")
+                raw_headings.setdefault(column, value)
                 if value and any("\u0600" <= ch <= "\u06ff" for ch in str(value)):
                     root.heading(column, text=rtl_text(value))
+            root._oarsail_raw_headings = raw_headings
+            raw_values = getattr(root, "_oarsail_raw_values", {})
             for item in root.get_children(""):
                 values = list(root.item(item, "values"))
-                values = [rtl_text(v) if isinstance(v, str) and any("\u0600" <= ch <= "\u06ff" for ch in v) else v for v in values]
-                root.item(item, values=values)
+                raw_values.setdefault(item, values)
+                shaped = [rtl_text(v) if isinstance(v, str) and any("\u0600" <= ch <= "\u06ff" for ch in v) else v for v in values]
+                root.item(item, values=shaped)
+            root._oarsail_raw_values = raw_values
     except Exception:
         pass
     try:
@@ -70,11 +118,11 @@ def current_app_version():
             return value
     except OSError:
         pass
-    return "71.9.151"
+    return "71.9.181"
 
 
 APP_VERSION = current_app_version()
-APP_STAGE = 369  # Consolidated approved forms and regression guard alignment.
+APP_STAGE = 406  # Stage406: source documents linked to shareholders, assets, governance and contracts.
 
 
 def parse_user_date(value, field_label="التاريخ"):
@@ -275,9 +323,54 @@ class OarStandardToplevel(tk.Toplevel):
         self.bind("<Escape>", lambda _e: (self.destroy(), "break")[1], add="+")
         self.bind("<Control-w>", lambda _e: (self.destroy(), "break")[1], add="+")
         self.bind("<Control-W>", lambda _e: (self.destroy(), "break")[1], add="+")
+        self.bind("<Control-f>", lambda _e: (self._oar_search_entry.focus_set(), "break")[1] if getattr(self,"_oar_search_entry",None) else "break", add="+")
         self.bind("<Unmap>", self._oar_on_unmap, add="+")
         self.bind("<Map>", self._oar_on_map, add="+")
         self.after_idle(self._oar_apply_window_contract)
+        self.after_idle(self._oar_install_search_bar)
+
+    def _oar_install_search_bar(self):
+        """Install one consistent search control on every standard subwindow.
+
+        It filters every Treeview in the active form and searches text/combobox
+        values when a form has no register table. It never changes stored data.
+        """
+        try:
+            if not self.winfo_exists() or getattr(self,"_oar_search_installed",False): return
+            self._oar_search_installed=True
+            bar=tk.Frame(self,bg="#D7EBF8",bd=1,relief="solid")
+            children=self.winfo_children()
+            if children: bar.pack(side="top",fill="x",before=children[0],padx=3,pady=3)
+            else: bar.pack(side="top",fill="x",padx=3,pady=3)
+            tk.Label(bar,text="بحث في النموذج",bg="#D7EBF8",fg="#003E68",font=("Segoe UI",9,"bold")).pack(side="right",padx=5)
+            query=tk.StringVar(); entry=ttk.Entry(bar,textvariable=query,width=25,justify="right"); entry.pack(side="right",padx=4,pady=3)
+            self._oar_search_entry=entry
+            state={"snapshots":{}}
+            def walk(parent):
+                for child in parent.winfo_children():
+                    yield child
+                    yield from walk(child)
+            def run_search(*_):
+                term=query.get().strip().casefold(); trees=[w for w in walk(self) if isinstance(w,ttk.Treeview)]
+                for tree in trees:
+                    if not tree.winfo_exists(): continue
+                    snap=state["snapshots"].setdefault(str(tree),list(tree.get_children(""))+sum([list(tree.get_children(i)) for i in tree.get_children("")],[]))
+                    for iid in snap:
+                        if not tree.exists(iid): continue
+                        values=tree.item(iid,"values"); hay=" ".join(str(v) for v in values).casefold()
+                        if not term or term in hay: tree.reattach(iid,"","end")
+                        else: tree.detach(iid)
+                if not trees and term:
+                    for widget in walk(self):
+                        try:
+                            if isinstance(widget,(ttk.Combobox,tk.Entry)):
+                                value=widget.get()
+                                if term in value.casefold(): widget.focus_set(); widget.selection_range(0,"end"); break
+                        except Exception: pass
+            OarActionButton(bar,text="بحث",command=run_search,bg="#279ACF",fg="white",font=("Segoe UI",9,"bold"),padx=9,pady=3).pack(side="right",padx=4)
+            OarActionButton(bar,text="مسح",command=lambda:(query.set(""),run_search()),bg="#EAF5FC",fg="#003E68",font=("Segoe UI",9,"bold"),padx=8,pady=3).pack(side="right",padx=2)
+            entry.bind("<Return>",lambda _e:(run_search(),"break")[1])
+        except (tk.TclError,AttributeError): pass
 
     def _oar_apply_window_contract(self):
         try:
@@ -460,8 +553,13 @@ class FormDialog(OarStandardToplevel):
             is_date=(key=="date" or key.endswith("_date") or key in ("date_from","date_to"))
             is_numeric=any(x in key.lower() for x in ("amount","cost","balance","quantity","life","percent","rate","code","phone","tax"))
             if kind=="combo":
-                w=ttk.Combobox(row,values=opts,state="readonly",width=38,justify="right",takefocus=True)
+                label_text=str(label).strip().lower()
+                free_name_field=any(token in label_text for token in
+                    ("اسم","العميل","المتدرب","الكابتن","العامل","المورد","الشركة","المستفيد","الطرف","المالك"))
+                w=ttk.Combobox(row,values=opts,state=("normal" if free_name_field else "readonly"),
+                               width=38,justify="right",takefocus=True)
                 if default is not None and default in opts: w.set(default)
+                elif default is not None and free_name_field: w.set(str(default))
                 elif opts: w.current(0)
             elif kind=="combo_editable":
                 w=ttk.Combobox(row,values=opts,state="normal",width=38,justify="right",takefocus=True)
@@ -504,7 +602,29 @@ class FormDialog(OarStandardToplevel):
         ttk.Separator(footer,orient="horizontal").pack(fill="x",pady=(0,7))
         buttons=tk.Frame(footer,bg="#D5EAF5")
         buttons.pack(fill="x")
-        OarActionButton(buttons,text="حفظ",command=lambda:on_save(self.values(),self),
+        if hasattr(parent,"manage_all_lists") and hasattr(parent,"authorize"):
+            try:
+                can_manage=parent.authorize("settings","create",show_message=False)
+            except Exception:
+                can_manage=False
+            if can_manage:
+                OarActionButton(buttons,text="إدارة القوائم",command=parent.manage_all_lists,
+                    bg="#279ACF",fg="#FFFFFF",font=("Segoe UI",9,"bold"),padx=12,pady=6).pack(side="right",padx=4)
+        self._save_in_progress = False
+        def guarded_save():
+            # Prevent double-click / Enter / Ctrl-S from posting the same transaction twice.
+            if self._save_in_progress or not self.winfo_exists():
+                return
+            self._save_in_progress = True
+            try:
+                on_save(self.values(), self)
+            finally:
+                # Re-enable only when validation failed and the dialog is still open.
+                try:
+                    if self.winfo_exists(): self._save_in_progress = False
+                except tk.TclError:
+                    pass
+        OarActionButton(buttons,text="حفظ",command=guarded_save,
             bg="#075985",fg="#FFFFFF",font=("Segoe UI",10,"bold"),padx=18,pady=6).pack(side="right",padx=4)
         OarActionButton(buttons,text="إلغاء",command=self.destroy,bg="#647887",fg="#FFFFFF",
             font=("Segoe UI",10,"bold"),padx=16,pady=6).pack(side="right",padx=4)
@@ -517,7 +637,7 @@ class FormDialog(OarStandardToplevel):
                 bg="#DDEAF2",fg="#073B70",font=("Segoe UI",9,"bold"),padx=12,pady=6).pack(side="left",padx=4)
         self.bind("<Escape>",lambda _e:self.destroy())
         self.bind("<F11>",lambda _e:maximize_window())
-        self.bind("<Control-s>",lambda _e:(on_save(self.values(),self),"break")[1])
+        self.bind("<Control-s>",lambda _e:(guarded_save(),"break")[1])
         self.bind("<Control-S>",lambda _e:(on_save(self.values(),self),"break")[1])
         self.bind("<Map>",self._on_form_map,add="+")
         self.after(120,self._activate_modal_grab)
@@ -1326,7 +1446,7 @@ class AcademyWindow(tk.Tk):
             self.p.bind("<Return>",lambda e:self.do_login()); self.u.focus_set()
         tk.Label(card,text=rtl_text("إعداد وتصميم البرنامج: محمد دياب"),
                  font=("Segoe UI",10,"bold"),fg="#1F5878",bg="white").pack(pady=(18,2))
-        tk.Label(card,text=rtl_text("موبايل: 01002306665  -  01108018138"),
+        tk.Label(card,text=rtl_text("هاتف التواصل: 01002306665  -  01108018138"),
                  font=("Segoe UI",9),fg=COLORS["muted"],bg="white").pack(pady=(0,2))
 
     def create_first_admin(self):
@@ -1488,10 +1608,11 @@ class AcademyWindow(tk.Tk):
             ("الحجوزات",lambda:self.open_workspace_page("الحجوزات والجدول","reservations")),
             ("الإيرادات",lambda:self.open_workspace_page("سجل الإيرادات","revenues")),
             ("المصروفات",lambda:self.open_workspace_page("سجل المصروفات","expenses")),
-            ("الأدوات",self.open_calculator),
             ("الآلة الحاسبة",self.open_calculator),
+            ("مجلس الإدارة والمستثمرون",self.show_academy_shareholders),
             ("الإعدادات",lambda:self.open_workspace_page("الإعدادات","settings")),
             ("مساعدة",self.show_user_guide),
+            ("حول البرنامج",self.show_about_program),
         ]
         for label,command in nav_items:
             OarActionButton(nav,text=rtl_text(label),command=command,bg="#E8F4FC",fg="#073B70",
@@ -1537,6 +1658,7 @@ class AcademyWindow(tk.Tk):
             ("المدربون والمشرفون","♙",lambda:self.open_workspace_page("سجل الكباتن","captains")),
             ("المعدات والقوارب","⛵",lambda:self.open_workspace_page("سجل المراكب","boats")),
             ("العاملون والعمالة","♙",self.show_staff_center),
+            ("إضافة العاملين والإداريين — مباشر","♙",self.show_staff_center),
             ("مركز الاستمارات والطباعة","▤",self.show_forms_print_center),
             ("طلب صيانة جديد","⚙",self.show_maintenance_request_form),
             ("سجل الصيانة والمتابعة","🛠",lambda:self.open_workspace_page("الإعدادات والصيانة","settings")),
@@ -1545,6 +1667,7 @@ class AcademyWindow(tk.Tk):
             ("الإيرادات","▤",lambda:self.open_workspace_page("سجل الإيرادات","revenues")),
             ("المصروفات","♧",lambda:self.open_workspace_page("سجل المصروفات","expenses")),
             ("الانتقالات وبدلات المواصلات","↔",self.show_transport_allowance_form),
+            ("التحويلات بين الحسابات — مباشر","⇄",self.add_transfer),
             ("السلف","💰",self.add_staff_advance),
             ("استرداد سلفة","↩",self.repay_staff_advance),
             ("الإكراميات","🎁",self.add_gratuity),
@@ -1596,6 +1719,8 @@ class AcademyWindow(tk.Tk):
         username=self.user.get("username") or self.user.get("full_name","")
         tk.Label(footer,text=rtl_text(f"المستخدم: {username}  |  {role}"),bg="#073B70",fg="white",
                  font=("Segoe UI",9,"bold")).pack(side="right",padx=12)
+        tk.Label(footer,text=rtl_text("إعداد وتصميم وتطوير: محمد دياب  |  01002306665  -  01108018138"),bg="#073B70",fg="#D6EAF8",
+                 font=("Segoe UI",9,"bold")).pack(side="left",padx=12)
         tk.Label(footer,text=datetime.now().strftime("%d-%m-%Y   %I:%M %p"),bg="#073B70",fg="#D6EAF8",
                  font=("Segoe UI",9,"bold")).pack(side="left",padx=12)
         OarActionButton(footer,text=rtl_text("خروج"),command=self.logout,bg="#B92D35",fg="white",
@@ -1730,7 +1855,7 @@ class AcademyWindow(tk.Tk):
             # Revenue source selector is activity-aware: do not restrict every
             # activity to Kayak customers. The operator may select any active
             # customer or type a new institutional/group name.
-            # Keep these queries aligned with the canonical Stage365 schema:
+            # Keep these queries aligned with the canonical Stage366-compatible schema:
             # customers has no is_active column, and reservations stores group_name
             # (not entity_name). A schema mismatch here previously aborted page
             # construction before any revenue form widgets were created.
@@ -1948,7 +2073,7 @@ class AcademyWindow(tk.Tk):
                               WHERE r.activity_id=? AND date(COALESCE(r.operation_date,r.revenue_date))=date(?)
                              UNION ALL
                              SELECT -ss.sale_id AS record_id, ss.sale_date AS record_date,
-                                    'اشتراك تجديف' AS record_type, ss.customer_name AS customer_name,
+                                    CASE WHEN COALESCE(sp.sessions_count,0)=1 THEN 'سيشن تجديف مباشر' ELSE 'اشتراك تجديف شهري' END AS record_type, ss.customer_name AS customer_name,
                                     ss.amount AS total_amount,
                                     CASE WHEN ss.payment_method='Cash' THEN ss.amount ELSE 0 END AS cash_amount,
                                     CASE WHEN ss.payment_method='Bank' THEN ss.amount ELSE 0 END AS bank_amount,
@@ -2034,13 +2159,15 @@ class AcademyWindow(tk.Tk):
         def show_form(code):
             code=str(code).upper()
             current["code"] = code
-            if code in ("KAYAKING", "ROWING"):
-                # Replace the legacy generic Kayak/Rowing screens with the approved
-                # dedicated native forms. Keep one authoritative entry route.
+            if code in ("KAYAKING", "ROWING", "ERGOMETER", "SUP", "YOGA", "LANCH", "BOAT_RENTAL", "GYM_RENT", "OTHER"):
+                # Stage371: all nine revenue activities use dedicated direct-entry
+                # windows with persistent fields and an integrated transaction register.
+                # No activity form is rebuilt/hidden inside the old dynamic blank panel.
                 self.open_direct_activity_registration(code)
                 return
-            # Stage238: isolate the designer-visibility/geometry safeguard to Kayak only.
-            # Other revenue forms retain their existing designer behavior.
+            # Stage364: the shared revenue workspace protects every activity form
+            # from saved designer visibility/geometry rules so fields and Save
+            # actions remain visible for Kayak, Rowing and all other revenue sources.
             self._active_revenue_code = code
             # Reset the date rail when changing activity; the selected form date
             # is applied again below once that activity's date control exists.
@@ -2193,7 +2320,6 @@ class AcademyWindow(tk.Tk):
                 "customer": tk.StringVar(),
                 "phone": tk.StringVar(),
                 "reservation": tk.StringVar(value=""),
-                "water_date": tk.StringVar(value=self.last_operation_date),
                 "qty": tk.StringVar(value="1"),
                 "unit": tk.StringVar(value=""),
                 "direct": tk.StringVar(value="0"),
@@ -2258,7 +2384,7 @@ class AcademyWindow(tk.Tk):
             field_label(form, "رقم الحركة", 0, 3)
             ref_entry = create_entry(form, movement_ref, 1, 3, width=20, state="readonly")
             activity_labels = {
-                "KAYAKING": ("تاريخ الإيراد / النزول", "العدد", "سعر الفرد", "تاريخ نزول المياه"),
+                "KAYAKING": ("تاريخ العملية", "عدد الأفراد", "سعر الكاياك للفرد", "بيان العملية"),
                 "ROWING": ("تاريخ الإيراد / السيشن", "عدد المتدربين", "سعر الفرد", "بيان السيشن"),
                 "ERGOMETER": ("تاريخ الإيراد", "عدد مرات الاستخدام", "سعر الاستخدام", "بيان الاستخدام"),
                 "SUP": ("تاريخ الإيراد / الاستخدام", "عدد الألواح", "سعر الاستخدام", "بيان الاستخدام"),
@@ -2300,8 +2426,7 @@ class AcademyWindow(tk.Tk):
             add_field("رقم الموبايل", "phone", 2, 3, width=18)
             add_field("رقم الحجز", "reservation", 2, 2, "combo", reservation_labels, 24)
             if code == "KAYAKING":
-                add_field("تاريخ نزول المياه", "water_date", 2, 1, width=16)
-            if code == "KAYAKING":
+                add_field("مبلغ ديركت إضافي", "direct", 5, 3, width=14)
                 OarActionButton(form, text="＋ عميل كاياك", command=lambda:self.manage_customers_for_segment("KAYAK"),
                           bg="#0878B8", fg="white", font=("Segoe UI", 9, "bold"), width=14,
                           padx=4, pady=2, relief="flat").grid(row=3, column=0, sticky="ew", padx=5, pady=4)
@@ -2526,12 +2651,12 @@ class AcademyWindow(tk.Tk):
                     # Historical entry is allowed: the entered operation/water-entry
                     # date is the canonical revenue date used by reports and posting.
                     revenue_date = parse_user_date(vars_["date"].get(), "تاريخ الإيراد").isoformat()
-                    operation_date = (parse_user_date(vars_["water_date"].get(), "تاريخ نزول المياه").isoformat()
-                                      if code == "KAYAKING" else revenue_date)
+                    # The operation date is the sole canonical date for Kayak revenue.
+                    operation_date = revenue_date
                     qty=float(vars_["qty"].get() or 0); unit=float(vars_["unit"].get() or 0)
                     direct=float(vars_["direct"].get() or 0)
                     rental_hours=float(vars_["rental_hours"].get() or 0) if code == "BOAT_RENTAL" else 1.0
-                    gross=round(qty*unit*rental_hours+direct,2)
+                    gross=round(qty*unit+direct,2) if code=="KAYAKING" else round(qty*unit*rental_hours+direct,2)
                     discount=round(float(vars_["discount_amount"].get() or 0),2)
                     net_amount=round(gross-discount,2)
                     if gross<=0: raise ValueError("إجمالي الإيراد يجب أن يكون أكبر من صفر.")
@@ -2594,7 +2719,7 @@ class AcademyWindow(tk.Tk):
                     # rebuilding the form (which used to interrupt rapid entry).
                     defaults = {
                         "date": revenue_date, "customer_type": ("شخص" if code == "BOAT_RENTAL" else "نقدي"),
-                        "customer": "", "phone": "", "reservation": "", "water_date": operation_date,
+                        "customer": "", "phone": "", "reservation": "",
                         "qty": "1", "unit": "", "direct": "0", "total": "0.00",
                         "discount_rate": "0", "discount_amount": "0.00", "net_total": "0.00",
                         "description": "", "method": "نقدي", "cash": "0", "bank": "0",
@@ -2746,7 +2871,8 @@ class AcademyWindow(tk.Tk):
                                 ORDER BY cp.captain_name""",(day_iso,day_iso)).fetchall()
                     gross=float(totals["gross"] or 0) + rowing_subscriptions
                     commission=float(totals["commission"] or 0)
-                    wages=sum(float(x["earned"] or 0) for x in captain_rows)
+                    wages=(float(db.captain_wage_period_summary(day_iso,day_iso)["totals"]["kayak_paid"])
+                           if code == "KAYAKING" else 0.0)
                     daily_values["gross"].set(f"{gross:,.2f}")
                     daily_values["commission"].set(f"{commission:,.2f}")
                     daily_values["wages"].set(f"{wages:,.2f}")
@@ -2763,7 +2889,7 @@ class AcademyWindow(tk.Tk):
                 except Exception:
                     # A partially typed date must not interrupt normal data entry.
                     return
-            operation_date_var = vars_["water_date"] if code == "KAYAKING" else vars_["date"]
+            operation_date_var = vars_["date"]
             def refresh_selected_operation_day(*_):
                 selected_day["value"] = operation_date_var.get().strip()
                 refresh_recent()
@@ -2779,10 +2905,8 @@ class AcademyWindow(tk.Tk):
             form_canvas.after_idle(_refresh_revenue_form_scrollregion)
             form_canvas.after(120, _refresh_revenue_form_scrollregion)
 
-        # The approved Kayak revenue source panel has exactly eight tiles,
-        # arranged as four rows by two columns, matching the supplied reference.
-        # LANCH remains a supported activity in the database but is not a tile
-        # on this approved screen.
+        # Nine direct revenue-source tiles are available; every activity opens its
+        # own form and the layout grows to five rows instead of hiding activities.
         source_buttons = [
             ("الكاياك","KAYAKING","🛶"),("التجديف","ROWING","🚣"),
             ("الأرجوميتر","ERGOMETER","🏋"),("SUP","SUP","🏄"),
@@ -2815,7 +2939,27 @@ class AcademyWindow(tk.Tk):
                  justify="center").pack(fill="x",padx=8,pady=6)
 
         refresh_recent()
-        show_form("ERGOMETER")
+        # Stable landing panel: it is never destroyed/recreated when an activity
+        # is chosen. Each tile opens its own permanent direct-entry form + register.
+        landing=tk.Frame(form_panel,bg="#F8FCFF")
+        landing.pack(fill="both",expand=True,padx=18,pady=18)
+        tk.Label(landing,text="نماذج الإيرادات المباشرة",bg="#073B70",fg="white",
+                 font=("Segoe UI",18,"bold"),pady=12).pack(fill="x")
+        tk.Label(landing,text="اختر النشاط من الأزرار الجانبية لفتح نموذج مباشر مستقل.\n"
+                 "جميع الحقول ثابتة داخل النموذج، وسجل الحركات ظاهر أسفله، ولا تختفي الحقول عند تغيير النشاط.",
+                 bg="#F8FCFF",fg="#073B70",font=("Segoe UI",13,"bold"),
+                 justify="center",wraplength=760,pady=24).pack(fill="x",expand=True)
+        activity_summary=tk.Frame(landing,bg="#E5F2FA",highlightbackground=line,highlightthickness=1)
+        activity_summary.pack(fill="x",pady=10)
+        for idx,(label,code,icon) in enumerate(source_buttons):
+            rr,cc=divmod(idx,3)
+            if cc==0:
+                activity_summary.grid_rowconfigure(rr,weight=1)
+            quick=OarActionButton(activity_summary,text=f"{icon}  {label}",
+                command=lambda c=code:show_form(c),bg="#EAF6FC",fg=navy,
+                font=("Segoe UI",10,"bold"),padx=12,pady=8)
+            quick.grid(row=rr,column=cc,sticky="ew",padx=6,pady=6)
+        for cc in range(3): activity_summary.grid_columnconfigure(cc,weight=1)
         apply_rtl_widget_tree(source_panel)
         apply_rtl_widget_tree(recent_box)
 
@@ -2973,9 +3117,16 @@ class AcademyWindow(tk.Tk):
         canvas.pack(side="left",fill="both",expand=True,padx=(12,0),pady=8)
         scroll.pack(side="right",fill="y",padx=(0,12),pady=8)
         groups=[
-            ("الإيرادات والتحصيل",[
-                ("تسجيل إيرادات الكاياك","direct_kayak",lambda:self.open_direct_activity_registration("KAYAKING")),
-                ("تسجيل إيرادات التجديف","direct_rowing",lambda:self.open_direct_activity_registration("ROWING")),
+            ("الإيرادات والتحصيل — نماذج مباشرة مستقلة",[
+                ("إيراد الكاياك مباشر","direct_kayak",lambda:self.open_direct_activity_registration("KAYAKING")),
+                ("إيراد التجديف مباشر","direct_rowing",lambda:self.open_direct_activity_registration("ROWING")),
+                ("إيراد الأرجوميتر مباشر","direct_ergometer",lambda:self.open_direct_activity_registration("ERGOMETER")),
+                ("إيراد SUP مباشر","direct_sup",lambda:self.open_direct_activity_registration("SUP")),
+                ("إيراد اليوجا مباشر","direct_yoga",lambda:self.open_direct_activity_registration("YOGA")),
+                ("إيراد اللنش مباشر","direct_lanch",lambda:self.open_direct_activity_registration("LANCH")),
+                ("تأجير المراكب مباشر","direct_boat_rental",lambda:self.open_direct_activity_registration("BOAT_RENTAL")),
+                ("إيجار الجيم مباشر","direct_gym_rent",lambda:self.open_direct_activity_registration("GYM_RENT")),
+                ("الإيرادات الأخرى مباشر","direct_other",lambda:self.open_direct_activity_registration("OTHER")),
                 ("سجل الإيرادات","revenues",lambda:self.open_workspace_page("سجل الإيرادات","revenues")),
                 ("مردودات الإيرادات","refunds",lambda:self.open_workspace_page("مردودات الإيرادات","refunds")),
             ]),
@@ -2990,12 +3141,30 @@ class AcademyWindow(tk.Tk):
                 ("إدارة أصحاب المراكب","owners",self.show_kayak_owner_management),
                 ("كشف حساب المالك / بوردز","owner_statement",self.show_kayak_owner_statement),
             ]),
+            ("النماذج المباشرة والإدارة والحوكمة",[
+                ("تأجير مراكب من الغير — مباشر","external_rental_direct",self.add_boat_rental_expense),
+                ("نموذج أجور العاملين ومسيرات المرتبات — مباشر","staff_payroll_direct",self.show_staff_center),
+                ("صرف أجور الكباتن — مباشر","captain_wage_direct",self.add_captain_payment),
+                ("متابعة حصص التجديف — مباشر","rowing_sessions_direct",lambda:self.open_workspace_page("جلسات التجديف","rowing_sessions")),
+                ("حساب نسبة الكاياك — مباشر","kayak_share_direct",self.open_kayak_owner_settlement_form),
+                ("إضافة أصل أو معدة — مباشر","asset_direct",self.add_asset),
+                ("التحويلات بين الحسابات — مباشر","transfer_direct",self.add_transfer),
+                ("مجلس الإدارة والمستثمرون","shareholders",self.show_academy_shareholders),
+                ("تحويل ملكية الأسهم","share_transfers",self.show_shareholder_transfers),
+                ("مساهمات رأس المال والمسحوبات","capital_movements",self.show_capital_movements),
+                ("محاضر وقرارات مجلس الإدارة","board_meetings",self.show_board_meetings),
+            ]),
+            ("الأرشيف الإلكتروني للمستندات",[
+                ("إضافة / مسح مستند وأرشفته","document_archive",self.open_document_archive),
+            ]),
             ("المصروفات والموردون",[
                 ("سجل المصروفات","expenses",lambda:self.open_workspace_page("سجل المصروفات","expenses")),
                 ("تسجيل مصروف جديد","new_expense",self.add_expense),
                 ("دليل البنود الرئيسية والفرعية","expense_taxonomy",self.manage_expense_taxonomy),
                 ("سجل الموردين","suppliers",lambda:self.open_workspace_page("سجل الموردين","suppliers")),
                 ("إضافة مورد","new_supplier",self.manage_suppliers),
+                ("تأجير مراكب من الغير","external_boat_rental",self.add_boat_rental_expense),
+                ("نموذج التحويلات بين الحسابات","transfers",lambda:self.open_workspace_page("التحويلات بين الحسابات","transfers")),
             ]),
             ("العملاء والاشتراكات والمخزون والأصول",[
                 ("عملاء الكاياك","kayak_customers",lambda:self.open_workspace_page("عملاء الكاياك","kayak_customers")),
@@ -3003,6 +3172,9 @@ class AcademyWindow(tk.Tk):
                 ("الاشتراكات والحضور","subscriptions",lambda:self.open_workspace_page("الاشتراكات","subscriptions")),
                 ("الأصناف والمخزون","equipment",lambda:self.open_workspace_page("الأصناف والمخزون","equipment")),
                 ("الأصول الثابتة","assets",lambda:self.open_workspace_page("الأصول الثابتة","assets")),
+                ("نموذج حوادث وفقد وتلف المعدات والتعويضات","equipment_incidents",self.open_equipment_incident_form),
+                ("سجل الوقائع والتعويضات","equipment_incident_register",self.show_equipment_incident_register),
+                ("إذن خروج مراكب / معدات ومحضر عودة","asset_exit",self.show_asset_exit_register),
             ]),
         ]
         for group_title,items in groups:
@@ -3020,6 +3192,159 @@ class AcademyWindow(tk.Tk):
                 btn.grid(row=rr,column=cc,sticky="nsew",padx=4,pady=4)
                 grid.grid_columnconfigure(cc,weight=1)
         apply_rtl_widget_tree(parent)
+
+    def open_document_archive(self):
+        """Capture, enhance, and register scanned/imported supporting documents."""
+        if not self.authorize("settings", "view"):
+            return
+        win=OarStandardToplevel(self); win.title("الأرشيف الإلكتروني للمستندات"); win.geometry("1080x760"); win.configure(bg="#EAF4FB"); win.transient(self)
+        root=Path(db.USER_DATA_HOME)/"ARCHIVE"; root.mkdir(parents=True,exist_ok=True)
+        state={"source":None,"scanner":None}
+        tk.Label(win,text="الأرشيف الإلكتروني — مسح ضوئي ومعالجة وحفظ المستندات",bg="#003E68",fg="white",font=("Segoe UI",15,"bold"),pady=12).pack(fill="x")
+        body=tk.Frame(win,bg="#EAF4FB",padx=14,pady=10); body.pack(fill="both",expand=True)
+        form=tk.Frame(body,bg="white",padx=12,pady=10); form.pack(fill="x")
+        vars={}
+        fields=[("document_name","اسم المستند",""),("document_type","نوع المستند","مستند"),("issuing_party","الجهة الصادرة",""),("document_date","تاريخ المستند",""),("expiry_date","تاريخ الانتهاء",""),("department","القسم","إداري"),("category_code","تصنيف الأرشيف","OTHER"),("program_location","موضعه داخل البرنامج","الأرشيف العام"),("keywords","كلمات البحث",""),("notes","ملاحظات",""),("linked_type","نوع الربط (أصل/عقد/موظف/مساهم...)",""),("linked_id","رقم السجل المرتبط",""),("document_code","رقم المستند","" )]
+        for idx,(key,label,default) in enumerate(fields):
+            rr,cc=divmod(idx,3); cell=tk.Frame(form,bg="white"); cell.grid(row=rr,column=cc,sticky="ew",padx=5,pady=4); form.grid_columnconfigure(cc,weight=1)
+            tk.Label(cell,text=label,bg="white",fg="#003E68",anchor="e").pack(fill="x")
+            v=tk.StringVar(value=default); vars[key]=v; tk.Entry(cell,textvariable=v,justify="right").pack(fill="x")
+        controls=tk.LabelFrame(body,text="المسح وجودة الصورة",bg="#EAF4FB",fg="#003E68",padx=8,pady=8); controls.pack(fill="x",pady=8)
+        scan_var=tk.StringVar(); scanners=[]
+        def refresh_scanners():
+            try:
+                scanners[:]=docarc.list_wia_scanners(); scan_combo["values"]=[x["name"] for x in scanners]
+                if scanners: scan_combo.current(0)
+                else: messagebox.showinfo("الماسح الضوئي","لم يتم العثور على ماسح WIA معرف في Windows.",parent=win)
+            except Exception as exc: messagebox.showwarning("الماسح الضوئي",str(exc),parent=win)
+        scan_combo=ttk.Combobox(controls,textvariable=scan_var,state="readonly",width=32); scan_combo.grid(row=0,column=0,padx=4,pady=4)
+        OarActionButton(controls,text="اكتشاف الماسحات",command=refresh_scanners,bg="#DCECF8").grid(row=0,column=1,padx=4)
+        def scan_now():
+            try:
+                chosen=next((x for x in scanners if x["name"]==scan_var.get()),None)
+                state["source"]=str(docarc.scan_wia(root/"incoming",chosen["id"] if chosen else None,int(dpi.get()),"color"))
+                source_label.config(text=state["source"])
+            except Exception as exc: messagebox.showerror("فشل المسح",str(exc),parent=win)
+        OarActionButton(controls,text="بدء المسح",command=scan_now,bg="#279ACF",fg="white").grid(row=0,column=2,padx=4)
+        def import_file():
+            path=filedialog.askopenfilename(parent=win,filetypes=[("صور وملفات PDF","*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.pdf"),("كل الملفات","*.*")])
+            if path: state["source"]=path; source_label.config(text=path)
+        OarActionButton(controls,text="استيراد ملف",command=import_file,bg="#DCECF8").grid(row=0,column=3,padx=4)
+        source_label=tk.Label(controls,text="لم يتم اختيار ملف",bg="#EAF4FB",fg="#334",anchor="e"); source_label.grid(row=1,column=0,columnspan=4,sticky="ew",pady=4)
+        settings=tk.Frame(controls,bg="#EAF4FB"); settings.grid(row=2,column=0,columnspan=4,sticky="ew")
+        def setting(key,label,default,width=8):
+            cell=tk.Frame(settings,bg="#EAF4FB"); cell.pack(side="right",padx=5); tk.Label(cell,text=label,bg="#EAF4FB").pack(); v=tk.StringVar(value=str(default)); tk.Entry(cell,textvariable=v,width=width,justify="center").pack(); return v
+        rotate=setting("rotate","دوران °",0); brightness=setting("brightness","سطوع",1.0); contrast=setting("contrast","تباين",1.15); sharpness=setting("sharpness","حدة",1.2); dpi=setting("dpi","الدقة DPI",300); quality=setting("quality","جودة JPG",92);
+        crop_l=setting("cl","قص يسار px",0); crop_t=setting("ct","قص أعلى px",0); crop_r=setting("cr","قص يمين px",0); crop_b=setting("cb","قص أسفل px",0)
+        gray=tk.BooleanVar(value=False); bw=tk.BooleanVar(value=False); auto_contrast=tk.BooleanVar(value=True); denoise=tk.BooleanVar(value=False)
+        tk.Checkbutton(settings,text="رمادي",variable=gray,bg="#EAF4FB").pack(side="right",padx=6); tk.Checkbutton(settings,text="أبيض وأسود للمستندات",variable=bw,bg="#EAF4FB").pack(side="right",padx=6)
+        tk.Checkbutton(settings,text="تحسين تلقائي للتباين",variable=auto_contrast,bg="#EAF4FB").pack(side="right",padx=6); tk.Checkbutton(settings,text="إزالة التشويش",variable=denoise,bg="#EAF4FB").pack(side="right",padx=6)
+        tk.Label(controls,text="القص: أدخل حدود القص بالبكسل؛ اتركها صفراً لتعطيل القص. الأصل محفوظ ولا يُستبدل.",bg="#EAF4FB",fg="#315A78",anchor="e").grid(row=3,column=0,columnspan=4,sticky="ew")
+        def save_doc():
+            if not state["source"]: return messagebox.showwarning("الأرشيف","امسح مستنداً أو استورد ملفاً أولاً.",parent=win)
+            try:
+                from PIL import Image
+                source=Path(state["source"]); ext=source.suffix.lower()
+                # PDFs are retained as-is; raster scans are enhanced and can be exported to PDF.
+                stamp=datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+                if ext==".pdf":
+                    final=root/(stamp+"_"+source.name); shutil.copy2(source,final); pages=1
+                else:
+                    with Image.open(source) as im: w,h=im.size
+                    crop=None; vals=[int(crop_l.get()),int(crop_t.get()),int(crop_r.get()),int(crop_b.get())]
+                    if any(vals): crop=tuple(vals)
+                    final=root/(stamp+"_document.pdf")
+                    docarc.process_image(source,final,rotate=float(rotate.get()),crop=crop,brightness=float(brightness.get()),contrast=float(contrast.get()),sharpness=float(sharpness.get()),grayscale=gray.get(),black_white=bw.get(),dpi=int(dpi.get()),quality=int(quality.get()),auto_contrast=auto_contrast.get(),denoise=denoise.get())
+                    pages=1
+                data={k:v.get().strip() for k,v in vars.items()}; data.update({"file_path":str(final),"original_file_path":str(source),"mime_type":"application/pdf","page_count":pages})
+                doc_id=db.register_archived_document(data,self.user["user_id"] if self.user else None)
+                messagebox.showinfo("تم الحفظ",f"تمت أرشفة المستند بنجاح. رقم الأرشيف: {doc_id}\n{final}",parent=win)
+                win.destroy()
+            except Exception as exc: messagebox.showerror("تعذر حفظ المستند",str(exc),parent=win)
+        actions=tk.Frame(body,bg="#EAF4FB"); actions.pack(fill="x",pady=8)
+        OarActionButton(actions,text="حفظ في الأرشيف",command=save_doc,bg="#279ACF",fg="white",font=("Segoe UI",11,"bold"),padx=18,pady=8).pack(side="right",padx=5)
+        OarActionButton(actions,text="فتح مجلد الأرشيف",command=lambda:os.startfile(root),bg="#DCECF8").pack(side="right",padx=5)
+        def browse_archive():
+            listing=OarStandardToplevel(win); listing.title("سجل الأرشيف الإلكتروني"); listing.geometry("1000x560"); listing.configure(bg="white")
+            top=tk.Frame(listing,bg="white",padx=10,pady=8); top.pack(fill="x")
+            q=tk.StringVar(); tk.Entry(top,textvariable=q,justify="right",width=36).pack(side="right",padx=5)
+            category_labels={"الأصول والمعدات":"ASSETS","الجرد والمطابقة":"INVENTORY",
+                "مستندات الشركة القانونية":"COMPANY_LEGAL","مجلس الإدارة":"GOVERNANCE",
+                "المساهمون":"SHAREHOLDERS","العقود والمواقع":"CONTRACTS_SITES","المزايدات":"TENDERS",
+                "التقارير المالية":"FINANCIAL_REPORTS","ملاحظات جودة البرنامج":"SOFTWARE_QA",
+                "صور ومرفقات تحتاج ربط":"SOURCE_SUPPORT"}
+            category_display={v:k for k,v in category_labels.items()}
+            status_display={"PENDING_REVIEW":"بانتظار المراجعة","PENDING_VERIFICATION":"بانتظار التحقق",
+                "PENDING_RECONCILIATION":"بانتظار المطابقة","DRAFT_REVIEW":"مسودة للمراجعة",
+                "DERIVED_REVIEW":"نسخة مشتقة للمراجعة","NEEDS_INFO":"مطلوب استكمال بيانات",
+                "APPROVED":"معتمد","REJECTED":"مرفوض","MISSING_FILE":"الملف مفقود","HASH_MISMATCH":"تغيرت بصمة الملف"}
+            category_var=tk.StringVar(value="كل التصنيفات")
+            category_combo=ttk.Combobox(top,textvariable=category_var,state="readonly",width=22,
+                values=("كل التصنيفات",)+tuple(category_labels.keys()))
+            category_combo.pack(side="right",padx=4)
+            cols=("id","code","name","type","category","location","party","date","qc","file"); tree=ttk.Treeview(listing,columns=cols,show="headings")
+            for col,label,width in zip(cols,("رقم","كود المستند","اسم المستند","النوع","التصنيف","موضع البرنامج","الجهة","التاريخ","حالة المراجعة","الملف"),(50,125,220,130,125,190,140,95,145,220)):
+                tree.heading(col,text=label); tree.column(col,width=width,anchor="e")
+            tree.pack(fill="both",expand=True,padx=10,pady=8)
+            def rows_now():
+                try:
+                    selected_category=None if category_var.get()=="كل التصنيفات" else category_labels.get(category_var.get())
+                    return db.list_document_quality_register(q.get(),category=selected_category)
+                except Exception: return db.search_archived_documents(q.get())
+            def refresh():
+                tree.delete(*tree.get_children())
+                for row in rows_now():
+                    tree.insert("","end",iid=str(row["document_id"]),values=(
+                      row["document_id"],row.get("document_code") or "",row["document_name"],row["document_type"],
+                      category_display.get(row.get("category_code"),row.get("category_code") or "أخرى"),
+                      row.get("program_location") or "الأرشيف العام",
+                      row.get("issuing_party") or "",row.get("document_date") or "",
+                      status_display.get(row.get("quality_status"),row.get("quality_status") or "غير محدد"),row["file_path"]))
+            def selected_row():
+                sel=tree.selection()
+                if not sel: return None
+                return next((x for x in rows_now() if str(x["document_id"])==sel[0]),None)
+            def open_selected():
+                row=selected_row()
+                if not row: return
+                if Path(row["file_path"]).exists():
+                    try: os.startfile(row["file_path"])
+                    except Exception: webbrowser.open(Path(row["file_path"]).resolve().as_uri())
+                else: messagebox.showwarning("الأرشيف","ملف المستند غير موجود في مسار الأرشيف.",parent=listing)
+            def review_selected():
+                row=selected_row()
+                if not row: return messagebox.showwarning("المراجعة","اختر مستنداً أولاً.",parent=listing)
+                if not self.require_admin_correction(listing): return
+                statuses={"بانتظار المراجعة":"PENDING_REVIEW","بانتظار التحقق":"PENDING_VERIFICATION",
+                  "بانتظار المطابقة":"PENDING_RECONCILIATION","مسودة للمراجعة":"DRAFT_REVIEW",
+                  "نسخة مشتقة للمراجعة":"DERIVED_REVIEW","مطلوب استكمال بيانات":"NEEDS_INFO",
+                  "معتمد":"APPROVED","مرفوض":"REJECTED"}
+                choice=simpledialog.askstring("حالة ضبط الجودة",
+                  "اكتب الحالة كما هي:\n"+ " / ".join(statuses.keys()),parent=listing)
+                if not choice: return
+                status=statuses.get(choice.strip())
+                if not status: return messagebox.showwarning("المراجعة","الحالة غير معروفة؛ استخدم إحدى الحالات المعروضة.",parent=listing)
+                note=simpledialog.askstring("نتيجة المراجعة","اكتب نتيجة الفحص أو سبب الاعتماد/الرفض:",parent=listing)
+                if not note: return
+                try:
+                    db.update_document_quality_status(row["document_id"],status,note,self.user["user_id"] if self.user else None)
+                    refresh()
+                except Exception as exc: messagebox.showerror("المراجعة",str(exc),parent=listing)
+            def verify_selected():
+                row=selected_row()
+                if not row: return messagebox.showwarning("فحص الملف","اختر مستنداً أولاً.",parent=listing)
+                result=db.verify_archived_document_integrity(row["document_id"])
+                messagebox.showinfo("سلامة الملف",result["message"],parent=listing)
+            OarActionButton(top,text="بحث",command=refresh,bg="#279ACF",fg="white").pack(side="right",padx=4)
+            category_combo.bind("<<ComboboxSelected>>",lambda _event:refresh())
+            OarActionButton(top,text="فتح المستند",command=open_selected,bg="#DCECF8").pack(side="right",padx=4)
+            OarActionButton(top,text="تحديث المراجعة",command=review_selected,bg="#DCECF8").pack(side="right",padx=4)
+            OarActionButton(top,text="فحص سلامة الملف",command=verify_selected,bg="#DCECF8").pack(side="right",padx=4)
+            OarActionButton(top,text="إغلاق",command=listing.destroy,bg="#647887",fg="white").pack(side="left",padx=4)
+            refresh()
+        OarActionButton(actions,text="عرض وبحث المستندات",command=browse_archive,bg="#DCECF8").pack(side="right",padx=5)
+        OarActionButton(actions,text="إغلاق",command=win.destroy,bg="#647887",fg="white").pack(side="left",padx=5)
+        tk.Label(body,text="ملاحظة: المسح المباشر يعتمد على تعريف WIA المثبت من الشركة المصنعة. الأجهزة التي تعمل بتعريف TWAIN فقط يمكن استخدام ملفاتها عبر زر استيراد ملف، أو عبر تعريف WIA Bridge إن وفرته الشركة.",bg="#EAF4FB",fg="#315A78",wraplength=980,justify="right",anchor="e").pack(fill="x")
 
     def logout(self):
         if self.user and self.session_id:
@@ -3137,7 +3462,8 @@ class AcademyWindow(tk.Tk):
             ("مستحقات المنصات (طلبات وTribs)","waffarha","platform_services"),
             ("سجل الموردين","suppliers","suppliers"),
             ("مردودات الإيرادات","journals","refunds"),
-            ("الانتقالات وبدلات المواصلات","expenses","transport_allowance")]),
+            ("الانتقالات وبدلات المواصلات","expenses","transport_allowance"),
+            ("تأجير مراكب من الغير","expenses","external_boat_rental")]),
           ("المدينون والدائنون والموردون","#A45A18",[
             ("إضافة مدين / دائن وفتح حساب باسمه","settings","party_new"),
             ("تسجيل حركة على حساب طرف","journals","party_transaction"),
@@ -3154,20 +3480,40 @@ class AcademyWindow(tk.Tk):
           ("الأصول والمخزون","#70418B",[
             ("الأصول الثابتة","fixed_assets","assets"),
             ("سجل الأمانات وممتلكات الغير","fixed_assets","custody"),
+            ("إذن خروج مراكب ومعدات ومحضر عودة","fixed_assets","asset_exit"),
             ("المخزون والمستهلكات","settings","equipment"),
             ("الصيانة والإصلاحات","settings","settings"),
             ("الجرد وتقييم الأصول","fixed_assets","assets"),
             ("إحصائية الأصول والمعدات والعهد","fixed_assets","assets")]),
-          ("التقارير المالية والإدارية","#087E9A",[
-            ("التقرير اليومي","reports","reports"),
-            ("تقرير الإيرادات","reports","reports"),
-            ("تقرير المصروفات","reports","reports"),
-            ("صافي الإيراد المالي","reports","reports"),
+          ("التقارير المالية والمحاسبية","#087E9A",[
+            ("التقرير المالي الشامل","reports","reports"),
+            ("قائمة الدخل والمركز المالي","reports","reports"),
             ("ميزان المراجعة","reports","reports"),
+            ("الأستاذ العام والتدفقات النقدية","reports","reports"),
+            ("تقرير الإيرادات والمصروفات","reports","reports"),
+            ("تقرير حركة الصندوق والبنوك والتحويلات","reports","reports")]),
+          ("تقارير التشغيل المباشر — الأنشطة والتحصيل","#0B7896",[
+            ("تقرير الكاياك","reports","reports"),
+            ("تقرير التجديف","reports","reports"),
+            ("سجل السيشنات والحضور خلال الفترة","reports","reports"),
+            ("إيرادات الأنشطة حسب الفترة","reports","reports"),
+            ("تقرير تأجير المراكب من الغير","reports","reports"),
+            ("تقارير التشغيل اليومية","reports","reports")]),
+          ("تقارير التشغيل غير المباشر والإدارة","#70418B",[
+            ("تقرير أجور الكباتن والعاملين","reports","reports"),
             ("أصحاب مراكب الكاياك والتسويات","reports","kayak_owners"),
-            ("تقرير بوردز","reports","boards_report"),
-            ("مطابقة قيود أجور الكباتن القديمة 205/206","reports","legacy_wage_reconciliation"),
-            ("تقارير أخرى","reports","reports")]),
+            ("تقرير بوردز وتسويات الملاك","reports","boards_report"),
+            ("تقرير الأصول والمعدات والصيانة","reports","reports"),
+            ("تقارير العاملين والمرتبات","reports","reports"),
+            ("سجل صرف أجور كباتن الكاياك","reports","kayak_paid_wages")]),
+          ("النماذج المباشرة والحوكمة والموارد البشرية","#A45A18",[
+            ("حساب نسبة الكاياك — مباشر","journals","kayak_share_direct"),
+            ("التحويلات بين الحسابات — مباشر","journals","transfer_direct"),
+            ("مجلس الإدارة والمستثمرون — مباشر","settings","shareholders_direct"),
+            ("تحويل ملكية الأسهم","settings","share_transfers_direct"),
+            ("مساهمات رأس المال والمسحوبات","journals","capital_movements_direct"),
+            ("محاضر وقرارات مجلس الإدارة","settings","board_meetings_direct"),
+            ("إضافة العاملين والإداريين — مباشر","staff","staff_direct")]),
           ("الإعدادات والبيانات الأساسية","#8D3037",[
             ("الأنشطة والبرامج","settings","activities"),
             ("القوارب والمعدات","captains","boats"),
@@ -3207,11 +3553,20 @@ class AcademyWindow(tk.Tk):
                             "general_ledger":self.show_general_ledger,
                             "kayak_owners":self.show_kayak_owner_management,
                             "boards_report":lambda:self.show_kayak_owner_statement("بوردز"),
-                            "legacy_wage_reconciliation":self.show_legacy_wage_reconciliation,
+                            "kayak_paid_wages":self.show_paid_kayak_captain_wages,
                             "captain_rates":self.show_kayak_captain_rates,
                             "direct_kayak":lambda:self.open_direct_activity_registration("KAYAKING"),
                             "direct_rowing":lambda:self.open_direct_activity_registration("ROWING"),
-                            "transport_allowance":self.show_transport_allowance_form}
+                            "transport_allowance":self.show_transport_allowance_form,
+                            "asset_exit":self.show_asset_exit_register,
+                            "external_boat_rental":self.add_boat_rental_expense,
+                            "kayak_share_direct":self.open_kayak_owner_settlement_form,
+                            "transfer_direct":self.add_transfer,
+                            "shareholders_direct":self.show_academy_shareholders,
+                            "share_transfers_direct":self.show_shareholder_transfers,
+                            "capital_movements_direct":self.show_capital_movements,
+                            "board_meetings_direct":self.show_board_meetings,
+                            "staff_direct":self.show_staff_center}
                 b=OarActionButton(tilegrid,text=label,command=(action_map[kind] if kind in action_map else
                             (lambda t=label,k=kind:self.open_workspace_page(t,k))),
                             bg="#EAF4FC",fg="#073B70",activebackground="#D5E9F8",
@@ -3230,32 +3585,71 @@ class AcademyWindow(tk.Tk):
     def open_direct_activity_registration(self, activity_code):
         """Open the complete, single-window revenue form; never ask for a name first."""
         activity_code=str(activity_code).upper()
+        is_kayak=activity_code=="KAYAKING"
         is_rowing=activity_code=="ROWING"
+        direct_codes={"KAYAKING","ROWING","ERGOMETER","SUP","YOGA","LANCH","BOAT_RENTAL","GYM_RENT","OTHER"}
+        if activity_code not in direct_codes:
+            messagebox.showwarning("نموذج الإيراد","مصدر الإيراد غير معروف.")
+            return
         module="subscriptions" if is_rowing else "kayak_revenue"
         if not self.authorize(module,"create"):
             return
-        segment="ROWING" if is_rowing else "KAYAK"
-        title="تسجيل تجديف مباشر" if is_rowing else "تسجيل كاياك مباشر"
+        title_map={
+            "KAYAKING":"تسجيل إيراد الكاياك المباشر",
+            "ROWING":"تسجيل إيراد التجديف المباشر",
+            "ERGOMETER":"تسجيل إيراد الأرجوميتر المباشر",
+            "SUP":"تسجيل إيراد SUP المباشر",
+            "YOGA":"تسجيل إيراد اليوجا المباشر",
+            "LANCH":"تسجيل إيراد اللنش المباشر",
+            "BOAT_RENTAL":"تسجيل إيراد تأجير المراكب المباشر",
+            "GYM_RENT":"تسجيل إيراد إيجار الجيم المباشر",
+            "OTHER":"تسجيل الإيرادات الأخرى مباشرة",
+        }
+        title=title_map[activity_code]
+        exact_codes={"KAYAKING","ROWING","ERGOMETER","SUP","LANCH"}
         with self.conn() as c:
-            customers=c.execute("""SELECT cu.customer_id,cu.customer_name
-                FROM customers cu JOIN customer_segments cs ON cs.customer_id=cu.customer_id
-                WHERE COALESCE(cu.is_active,1)=1 AND cs.segment_code=?
-                GROUP BY cu.customer_id,cu.customer_name ORDER BY cu.customer_name COLLATE NOCASE""",(segment,)).fetchall()
-            activity=c.execute("SELECT activity_id,activity_name,revenue_account_code FROM activities WHERE UPPER(activity_name)=? AND is_active=1 LIMIT 1",(activity_code,)).fetchone()
+            activity_rows=c.execute("SELECT activity_id,activity_name,revenue_account_code FROM activities WHERE is_active=1 AND revenue_account_code IS NOT NULL ORDER BY activity_id").fetchall()
+            activity=None
+            for candidate in activity_rows:
+                raw=str(candidate["activity_name"] or "").strip()
+                normalized=raw.replace("أ","ا").replace("إ","ا").replace("آ","ا").casefold()
+                if activity_code in exact_codes and raw.upper()==activity_code:
+                    activity=candidate; break
+                if activity_code=="YOGA" and "يوجا" in normalized:
+                    activity=candidate; break
+                if activity_code=="BOAT_RENTAL" and "ايجار مراكب" in normalized:
+                    activity=candidate; break
+                if activity_code=="GYM_RENT" and "ايجار الجيم" in normalized:
+                    activity=candidate; break
+                if activity_code=="OTHER" and "ايرادات اخرى" in normalized:
+                    activity=candidate; break
+            if is_kayak or is_rowing:
+                segment="ROWING" if is_rowing else "KAYAK"
+                customers=c.execute("""SELECT cu.customer_id,cu.customer_name
+                    FROM customers cu JOIN customer_segments cs ON cs.customer_id=cu.customer_id
+                    WHERE COALESCE(cu.is_active,1)=1 AND cs.segment_code=?
+                    GROUP BY cu.customer_id,cu.customer_name ORDER BY cu.customer_name COLLATE NOCASE""",(segment,)).fetchall()
+            else:
+                customers=c.execute("SELECT customer_id,customer_name FROM customers WHERE COALESCE(is_active,1)=1 ORDER BY customer_name COLLATE NOCASE").fetchall()
             recent_customer_names=[]
-            if not is_rowing and activity:
+            reservations=[]
+            if activity:
                 recent_customer_names=[str(x[0]) for x in c.execute(
                     "SELECT DISTINCT customer_name FROM revenues WHERE activity_id=? AND COALESCE(customer_name,'')<>'' ORDER BY customer_name COLLATE NOCASE",
                     (activity["activity_id"],)).fetchall()]
+                reservations=c.execute("""SELECT reservation_id,reservation_date,reservation_time,participants,group_name,entity_name
+                    FROM reservations WHERE activity_id=? AND status IN ('NEW','CONFIRMED')
+                    ORDER BY reservation_date,reservation_time,reservation_id DESC LIMIT 500""",
+                    (int(activity["activity_id"]),)).fetchall()
         if not activity:
-            messagebox.showwarning(title,"النشاط غير معرف أو غير نشط.")
+            messagebox.showwarning(title,"النشاط غير معرف أو غير نشط في دليل الأنشطة.")
             return
         customer_map={str(r["customer_name"]):dict(r) for r in customers}
 
         # One form from the first click: name selection/typing is inside this form.
         win=OarStandardToplevel(self); win.title(title)
         sw,sh=win.winfo_screenwidth(),win.winfo_screenheight()
-        width=min(1040,max(820,sw-100)); height=min(760,max(620,sh-100))
+        width=min(1180,max(900,sw-60)); height=min(820,max(650,sh-90))
         win.geometry(f"{width}x{height}"); win.minsize(900,620)
         # Keep a standard Windows caption and expose in-form window controls too.
         try:
@@ -3292,54 +3686,167 @@ class AcademyWindow(tk.Tk):
                                ("استعادة",restore_direct_window)):
             OarActionButton(window_controls,text=label,command=callback,
                 bg="#D9EAF7",fg=navy,font=("Segoe UI",8,"bold"),padx=7,pady=3).pack(side="left",padx=2)
-        content=tk.Frame(win,bg=pale,padx=18,pady=8); content.grid(row=1,column=0,sticky="nsew")
+        content_container=tk.Frame(win,bg=pale)
+        content_container.grid(row=1,column=0,sticky="nsew")
+        content_container.grid_rowconfigure(0,weight=1)
+        content_container.grid_columnconfigure(0,weight=1)
+        content_canvas=tk.Canvas(content_container,bg=pale,highlightthickness=0)
+        content_scroll=ttk.Scrollbar(content_container,orient="vertical",command=content_canvas.yview)
+        content_canvas.configure(yscrollcommand=content_scroll.set)
+        content_canvas.grid(row=0,column=0,sticky="nsew")
+        content_scroll.grid(row=0,column=1,sticky="ns")
+        content=tk.Frame(content_canvas,bg=pale,padx=18,pady=8)
+        content_window=content_canvas.create_window((0,0),window=content,anchor="nw")
         content.grid_columnconfigure((0,1,2),weight=1)
+        def _refresh_direct_content_region(_event=None):
+            try:
+                content.update_idletasks()
+                content_canvas.itemconfigure(content_window,width=max(content_canvas.winfo_width(),content.winfo_reqwidth()))
+                content_canvas.configure(scrollregion=content_canvas.bbox("all"))
+            except Exception:
+                pass
+        content.bind("<Configure>",_refresh_direct_content_region,add="+")
+        content_canvas.bind("<Configure>",_refresh_direct_content_region,add="+")
+        content_canvas.bind("<MouseWheel>",lambda e:content_canvas.yview_scroll(int(-1*(e.delta/120)),"units"),add="+")
+        content_canvas.after_idle(_refresh_direct_content_region)
 
         date_var=tk.StringVar(value=date.today().strftime("%d-%m-%Y"))
         name_var=tk.StringVar()
-        type_values=["Session","Rowing Session"] if is_rowing else ["Kayaking Ride","Yacht Drive"]
+        phone_var=tk.StringVar()
+        customer_type_var=tk.StringVar(value="نقدي")
+        reservation_var=tk.StringVar(value="بدون حجز مسبق")
+        operation_types={
+            "KAYAKING":["Kayaking Ride","Yacht Drive"],
+            "ROWING":["Session","Rowing Session"],
+            "ERGOMETER":["استخدام الأرجوميتر"],
+            "SUP":["استخدام SUP"],
+            "YOGA":["حصة يوجا"],
+            "LANCH":["رحلة لنش"],
+            "BOAT_RENTAL":["تأجير مركب للغير"],
+            "GYM_RENT":["إيجار الجيم"],
+            "OTHER":["إيراد آخر"],
+        }
+        type_values=operation_types[activity_code]
         type_var=tk.StringVar(value=type_values[0])
-        amount_var=tk.StringVar(); discount_pct=tk.StringVar(value="0"); discount_value=tk.StringVar(value="0")
+        amount_var=tk.StringVar(value="0.00"); discount_pct=tk.StringVar(value="0"); discount_value=tk.StringVar(value="0.00")
         net_var=tk.StringVar(value="0.00"); notes_var=tk.StringVar()
         waffarha_commission_var=tk.StringVar(value="0.00")
         waffarha_net_var=tk.StringVar(value="0.00")
         session_count=tk.StringVar(value="1")
         participants_var=tk.StringVar(value="1")
+        quantity_var=tk.StringVar(value="1")
+        unit_price_var=tk.StringVar(value="0.00")
+        direct_amount_var=tk.StringVar(value="0.00")
+        rental_boat_type_var=tk.StringVar(value="كاياك")
+        rental_hours_var=tk.StringVar(value="1")
+        rental_start_var=tk.StringVar(value="09:00")
+        rental_end_var=tk.StringVar(value="10:00")
+        lessor_name_var=tk.StringVar()
+        lessor_phone_var=tk.StringVar()
+        paddles_count_var=tk.StringVar(value="0")
+        life_jackets_count_var=tk.StringVar(value="0")
+        rental_cost_var=tk.StringVar(value="0.00")
+        rental_notes_var=tk.StringVar()
+        reservation_labels=["بدون حجز مسبق"]
+        reservation_map={"بدون حجز مسبق":None}
+        for booking in reservations:
+            label=f"#{booking['reservation_id']} | {booking['reservation_date']} | {booking['group_name'] or booking['entity_name'] or 'حجز'} | {booking['participants']} أفراد"
+            label=rtl_text(label)
+            reservation_labels.append(label)
+            reservation_map[label]=int(booking['reservation_id'])
+        customer_type_values=["نقدي","عميل فردي","مجموعة","رحلة","وفرها","طلبات","Tribs","جهة مؤسسية","عضو أكاديمية"]
         payment_vars={k:tk.StringVar(value="0.00") for k in ("cash_amount","bank_amount","vodafone_amount","waffarha_amount")}
 
         def field(parent,label,var,row,col,width=24,values=None,editable=False):
             box=tk.Frame(parent,bg=pale); box.grid(row=row,column=col,sticky="ew",padx=7,pady=6)
-            tk.Label(box,text=label,bg=pale,fg="#101820",font=("Segoe UI",11,"bold")).pack(anchor="e")
+            money_field = any(token in str(label) for token in ("سعر", "مبلغ", "إجمالي", "خصم", "نقدي", "بنك", "فودافون", "وفرها"))
+            compact_width = min(width, 13) if money_field else width
+            tk.Label(box,text=label,bg=pale,fg="#101820",font=("Segoe UI",9,"bold")).pack(anchor="e")
             if values is not None:
-                w=ttk.Combobox(box,textvariable=var,values=values,state=("normal" if editable else "readonly"),justify="right",font=("Segoe UI",11),width=width)
+                w=ttk.Combobox(box,textvariable=var,values=values,state=("normal" if editable else "readonly"),justify="right",font=("Segoe UI",9),width=compact_width)
             else:
-                w=tk.Entry(box,textvariable=var,justify="right",font=("Segoe UI",11),bg="white",relief="solid",bd=1)
-            w.pack(fill="x",ipady=5,pady=(3,0))
+                w=tk.Entry(box,textvariable=var,justify="right",font=("Segoe UI",9),width=compact_width,bg="white",relief="solid",bd=1)
+            w.pack(fill="x",ipady=2,pady=(2,0))
             return w
 
-        field(content,"التاريخ",date_var,0,2,18)
-        kayak_name_defaults=["عملاء كاياك نقدي","عملاء كاياك وفرها","عملاء كاياك تريبس"]
-        name_suggestions=(kayak_name_defaults+sorted(set(recent_customer_names)|set(customer_map),key=str.casefold)) if not is_rowing else sorted(customer_map,key=str.casefold)
-        name_box=field(content,"الاسم / جهة التحصيل",name_var,0,1,30,values=name_suggestions,editable=True)
-        field(content,"نوع العملية",type_var,0,0,22,values=type_values)
+        field(content,"تاريخ العملية",date_var,0,2,18)
+        kayak_name_defaults=["عملاء كاياك نقدي","عملاء كاياك وفرها"] if is_kayak else []
+        remaining_customer_names=(set(recent_customer_names)|set(customer_map))-set(kayak_name_defaults)
+        name_suggestions=(kayak_name_defaults+sorted(remaining_customer_names,key=str.casefold))
+        name_box=field(content,"اسم العميل / الجهة / المستفيد",name_var,0,1,30,values=name_suggestions,editable=True)
+        field(content,"نوع الخدمة / العملية",type_var,0,0,22,values=type_values,editable=not (is_kayak or is_rowing))
         # Keep the customer field genuinely free-text. Prefix autocomplete used
         # to open/select the first matching dropdown item on every keystroke,
         # which could steal focus after the first character and truncate names.
         # Existing customers remain selectable from the combobox dropdown.
         name_box.configure(state="normal", values=name_suggestions)
+        self.attach_prefix_search(name_box, name_suggestions)
         name_box.bind("<FocusOut>",lambda e: name_var.set(name_var.get().strip()), add="+")
-
-        row=1
+        metadata_row=1
+        if is_kayak:
+            field(content,"نوع العميل / جهة التحصيل",customer_type_var,metadata_row,2,18,values=customer_type_values,editable=True)
+        else:
+            field(content,"نوع العميل / جهة التحصيل",customer_type_var,metadata_row,2,18,values=customer_type_values,editable=True)
+        phone_box=field(content,"رقم الموبايل",phone_var,metadata_row,1,18)
+        booking_box=field(content,"ربط بحجز مسبق (اختياري)",reservation_var,metadata_row,0,32,values=reservation_labels)
+        def _fill_customer_phone(_event=None):
+            typed=name_var.get().strip()
+            matched=customer_map.get(typed)
+            if matched and matched.get("phone"):
+                phone_var.set(str(matched.get("phone") or ""))
+        # Customer lookup includes names; if the phone is not part of the
+        # activity-scoped selector, search the master customer register.
+        def _lookup_customer_phone(_event=None):
+            typed=name_var.get().strip()
+            if not typed: return
+            with self.conn() as phone_con:
+                found=phone_con.execute("SELECT phone FROM customers WHERE lower(trim(customer_name))=lower(?) ORDER BY customer_id LIMIT 1",(typed,)).fetchone()
+            if found and found["phone"]: phone_var.set(str(found["phone"]))
+        name_box.bind("<FocusOut>",_lookup_customer_phone,add="+")
+        row=3 if is_kayak else 2
         if is_rowing:
             field(content,"عدد السيشنات",session_count,row,2,12)
-            field(content,"السعر",amount_var,row,1,18)
+            field(content,"سعر السيشن",amount_var,row,1,18)
             field(content,"الخصم %",discount_pct,row,0,12)
+            row+=1
+        elif is_kayak:
+            field(content,"سعر الكاياك للفرد",unit_price_var,row,2,13)
+            participant_box=field(content,"عدد الأفراد",participants_var,row,1,10)
+            total_box=field(content,"إجمالي قيمة العملية",amount_var,row,0,14)
+            try: total_box.configure(state="readonly")
+            except Exception: pass
+            participant_box.configure(validate="key", validatecommand=(win.register(lambda v: v=="" or (v.isdigit() and 1<=int(v)<=100)), "%P"))
+            field(content,"مبلغ ديركت إضافي",direct_amount_var,row+1,0,14)
+            field(content,"الخصم %",discount_pct,row+1,2,12)
+            field(content,"قيمة الخصم",discount_value,row+1,1,12)
+            row+=2
         else:
-            field(content,"قيمة العملية",amount_var,row,2,18)
-            field(content,"الخصم %",discount_pct,row,1,12)
-            participant_box=field(content,"عدد الأفراد",participants_var,row,0,10)
-            participant_box.configure(validate="key", validatecommand=(win.register(lambda v: v.isdigit() and (v=="" or 1<=int(v)<=100)), "%P"))
+            activity_qty_labels={"ERGOMETER":"عدد مرات الاستخدام","SUP":"عدد الألواح","YOGA":"عدد المشتركين","LANCH":"عدد الرحلات","BOAT_RENTAL":"عدد المراكب","GYM_RENT":"عدد مرات الإيجار","OTHER":"العدد"}
+            activity_price_labels={"ERGOMETER":"سعر الاستخدام","SUP":"سعر اللوح / الاستخدام","YOGA":"سعر الفرد","LANCH":"سعر الرحلة","BOAT_RENTAL":"سعر المركب","GYM_RENT":"سعر الإيجار","OTHER":"سعر الوحدة"}
+            quantity_box=field(content,activity_qty_labels[activity_code],quantity_var,row,2,12)
+            field(content,activity_price_labels[activity_code],unit_price_var,row,1,18)
+            field(content,"مبلغ إضافي (اختياري)",direct_amount_var,row,0,18)
+            field(content,"إجمالي قبل الخصم",amount_var,row+1,2,18)
+            field(content,"الخصم %",discount_pct,row+1,1,12)
             field(content,"قيمة الخصم",discount_value,row+1,0,12)
+            quantity_box.configure(validate="key",validatecommand=(win.register(lambda v: v=="" or (v.isdigit() and 0<=int(v)<=10000)),"%P"))
+            row+=2
+        if activity_code=="BOAT_RENTAL":
+            rental_box=tk.LabelFrame(content,text="تفاصيل التأجير والمرفقات",bg=pale,fg=navy,font=("Segoe UI",10,"bold"),padx=6,pady=5)
+            rental_box.grid(row=row,column=0,columnspan=3,sticky="ew",padx=7,pady=5)
+            rental_box.grid_columnconfigure((0,1,2),weight=1)
+            field(rental_box,"نوع المركب / المعدة",rental_boat_type_var,0,2,18,values=["كاياك","لانش","SUP","مركب تجديف","معدات أخرى"],editable=True)
+            field(rental_box,"مدة الإيجار بالساعات",rental_hours_var,0,1,12)
+            field(rental_box,"تكلفة الإيجار / التشغيل",rental_cost_var,0,0,14)
+            field(rental_box,"وقت البداية",rental_start_var,1,2,14)
+            field(rental_box,"وقت النهاية",rental_end_var,1,1,14)
+            field(rental_box,"اسم مسؤول التسليم / المؤجر",lessor_name_var,1,0,22)
+            field(rental_box,"هاتف مسؤول التسليم / المؤجر",lessor_phone_var,2,2,18)
+            field(rental_box,"عدد المجاديف",paddles_count_var,2,1,12)
+            field(rental_box,"عدد سترات النجاة",life_jackets_count_var,2,0,12)
+            field(rental_box,"ملاحظات التأجير",rental_notes_var,3,0,38)
+            rental_notes_box=rental_box.grid_slaves(row=4,column=0)
+            if rental_notes_box: rental_notes_box[0].master.grid(columnspan=3,sticky="ew")
             row+=1
         row+=1
         summary=tk.Frame(content,bg="#DDF3FA",highlightbackground=border,highlightthickness=1,padx=8,pady=8)
@@ -3354,8 +3861,18 @@ class AcademyWindow(tk.Tk):
                  bg="#DDF3FA",fg=navy,font=("Segoe UI",9,"bold")).pack(side="left",padx=10)
         def update_net(*_):
             try:
-                gross=float(amount_var.get() or 0)
-                if is_rowing: gross *= max(1,int(session_count.get() or 1))
+                if is_rowing:
+                    gross=float(amount_var.get() or 0)*max(1,int(session_count.get() or 1))
+                elif is_kayak:
+                    gross=round(float(unit_price_var.get() or 0)*max(1,int(participants_var.get() or 1))+float(direct_amount_var.get() or 0),2)
+                    if amount_var.get()!=f"{gross:.2f}":
+                        try: amount_var.set(f"{gross:.2f}")
+                        except Exception: pass
+                else:
+                    gross=(float(quantity_var.get() or 0)*float(unit_price_var.get() or 0)
+                           +float(direct_amount_var.get() or 0))
+                    calculated=f"{gross:.2f}"
+                    if amount_var.get()!=calculated: amount_var.set(calculated)
                 pct=float(discount_pct.get() or 0)
                 if not 0<=pct<=100: return
                 disc=round(gross*pct/100,2)
@@ -3363,7 +3880,8 @@ class AcademyWindow(tk.Tk):
                 net_var.set(f"{max(0,gross-disc):.2f}")
             except Exception:
                 net_var.set("0.00")
-        for v in (amount_var,discount_pct): v.trace_add("write",update_net)
+        for v in (amount_var,discount_pct,session_count,quantity_var,unit_price_var,direct_amount_var):
+            v.trace_add("write",update_net)
         row+=1
         pay=tk.LabelFrame(content,text="توزيع التحصيل (يمكن استخدام أكثر من وسيلة)",bg=pale,fg=navy,font=("Segoe UI",11,"bold"),padx=8,pady=8)
         pay.grid(row=row,column=0,columnspan=3,sticky="ew",padx=7,pady=7)
@@ -3371,8 +3889,8 @@ class AcademyWindow(tk.Tk):
         channels=[("وفرها","waffarha_amount"),("فودافون كاش","vodafone_amount"),("بنك كريدي أجريكول مصر – 11018180253912","bank_amount"),("كاش","cash_amount")]
         for col,(label,key) in enumerate(channels):
             cell=tk.Frame(pay,bg=pale); cell.grid(row=0,column=col,sticky="ew",padx=5)
-            tk.Label(cell,text=label,bg=pale,fg="#111",font=("Segoe UI",10,"bold"),wraplength=190).pack(pady=(0,4))
-            tk.Entry(cell,textvariable=payment_vars[key],justify="center",font=("Segoe UI",11),bg="white",relief="solid",bd=1).pack(fill="x",ipady=4)
+            tk.Label(cell,text=label,bg=pale,fg="#111",font=("Segoe UI",9,"bold"),wraplength=155,height=2).pack(fill="x",pady=(0,3))
+            tk.Entry(cell,textvariable=payment_vars[key],justify="center",font=("Segoe UI",9),width=12,bg="white",relief="solid",bd=1).pack(fill="x",ipady=2)
         row+=1
         waffarha_summary=tk.Frame(content,bg="#E7F4FC",highlightbackground=border,highlightthickness=1,padx=8,pady=6)
         waffarha_summary.grid(row=row,column=0,columnspan=3,sticky="ew",padx=7,pady=(0,6))
@@ -3402,40 +3920,87 @@ class AcademyWindow(tk.Tk):
 
         def save():
             try:
-                operation_date=parse_user_date(date_var.get(),"التاريخ").isoformat()
+                operation_date=parse_user_date(date_var.get(),"تاريخ العملية").isoformat()
                 customer_name=name_var.get().strip()
                 if not customer_name: raise ValueError("اكتب اسم العميل أو اختره من القائمة.")
                 customer=customer_map.get(customer_name)
                 customer_id=int(customer["customer_id"]) if customer else None
-                gross=float(amount_var.get() or 0); pct=float(discount_pct.get() or 0)
+                gross=float(amount_var.get() or 0)
+                if is_rowing: gross*=max(1,int(session_count.get() or 1))
+                pct=float(discount_pct.get() or 0)
                 if gross<=0: raise ValueError("أدخل قيمة العملية.")
                 if not 0<=pct<=100: raise ValueError("نسبة الخصم يجب أن تكون بين صفر و100.")
                 net=round(gross-(gross*pct/100),2)
                 parts={k:float(v.get() or 0) for k,v in payment_vars.items()}
                 if any(x<0 for x in parts.values()): raise ValueError("لا يجوز إدخال تحصيل سالب.")
                 if abs(sum(parts.values())-net)>0.009: raise ValueError("مجموع وسائل التحصيل يجب أن يساوي صافي المبلغ.")
-                participants=max(1,int(session_count.get() or 1)) if is_rowing else int(participants_var.get() or 0)
+                if is_rowing:
+                    participants=max(1,int(session_count.get() or 1))
+                elif is_kayak:
+                    participants=int(participants_var.get() or 0)
+                else:
+                    participants=int(quantity_var.get() or 0)
                 if participants < 1:
-                    raise ValueError("أدخل عدد الأفراد بصورة صحيحة.")
-                op_type=type_var.get().strip()
+                    raise ValueError("أدخل عدد الأفراد بصورة صحيحة." if is_kayak else "أدخل العدد بصورة صحيحة.")
+                op_type=type_var.get().strip() or title
                 description=op_type
+                metadata_notes=[]
+                if customer_type_var.get().strip(): metadata_notes.append("نوع العميل: "+customer_type_var.get().strip())
+                if phone_var.get().strip(): metadata_notes.append("هاتف العميل: "+phone_var.get().strip())
+                if activity_code=="BOAT_RENTAL":
+                    metadata_notes.extend([
+                        "نوع المركب/المعدة: "+rental_boat_type_var.get().strip(),
+                        "مدة الإيجار: "+rental_hours_var.get().strip()+" ساعة",
+                        "وقت البداية: "+rental_start_var.get().strip(),
+                        "وقت النهاية: "+rental_end_var.get().strip(),
+                        "مسؤول التسليم/المؤجر: "+lessor_name_var.get().strip(),
+                        "هاتف مسؤول التسليم/المؤجر: "+lessor_phone_var.get().strip(),
+                        "المجاديف: "+paddles_count_var.get().strip(),
+                        "سترات النجاة: "+life_jackets_count_var.get().strip(),
+                        "تكلفة الإيجار/التشغيل: "+rental_cost_var.get().strip(),
+                        "ملاحظات التأجير: "+rental_notes_var.get().strip(),
+                    ])
+                if notes_var.get().strip(): metadata_notes.append(notes_var.get().strip())
+                full_notes=" | ".join(x for x in metadata_notes if x)
+                selected_reservation=reservation_map.get(reservation_var.get())
                 result=db.add_reception_revenue({
                     "operation_date":operation_date,"customer_id":customer_id,"customer_name":customer_name,
                     "activity_id":activity["activity_id"],"participants":participants,"total_amount":net,
-                    "operation_type":op_type,"description":description,"notes":notes_var.get().strip(),**parts
+                    "operation_type":op_type,"description":description,"notes":full_notes,
+                    "reservation_id":selected_reservation,**parts
                 },self.user["user_id"])
                 messagebox.showinfo("تم الحفظ",f"تم تسجيل الإيراد بنجاح. رقم الحركة: {result['revenue_id']}\nيمكنك تسجيل عملية أخرى من الشاشة نفسها.",parent=win)
                 # Keep this direct-entry window open for consecutive transactions.
                 # Clear only the transaction inputs after the database commit.
                 date_var.set(date.today().strftime("%d-%m-%Y"))
                 name_var.set("")
-                amount_var.set("")
+                phone_var.set("")
+                customer_type_var.set("نقدي")
+                reservation_var.set("بدون حجز مسبق")
+                rental_boat_type_var.set("كاياك")
+                if is_kayak:
+                    unit_price_var.set("0.00")
+                    participants_var.set("1")
+                    amount_var.set("0.00")
+                rental_hours_var.set("1")
+                rental_start_var.set("09:00")
+                rental_end_var.set("10:00")
+                lessor_name_var.set("")
+                lessor_phone_var.set("")
+                paddles_count_var.set("0")
+                life_jackets_count_var.set("0")
+                rental_cost_var.set("0.00")
+                rental_notes_var.set("")
+                amount_var.set("0.00" if not is_kayak and not is_rowing else "")
                 discount_pct.set("0")
-                discount_value.set("0")
+                discount_value.set("0.00")
                 net_var.set("0.00")
                 notes_var.set("")
                 session_count.set("1")
                 participants_var.set("1")
+                quantity_var.set("1")
+                unit_price_var.set("0.00")
+                direct_amount_var.set("0.00")
                 type_var.set(type_values[0])
                 for payment_var in payment_vars.values():
                     payment_var.set("0.00")
@@ -3447,12 +4012,12 @@ class AcademyWindow(tk.Tk):
                 refresh_direct_register(select_id=result['revenue_id'])
                 name_box.focus_set()
                 self.refresh_current()
-                if not is_rowing:
+                if is_kayak:
                     self.open_kayak_captain_rate_dialog(result["revenue_id"],op_type,participants,operation_date)
             except Exception as exc:
                 messagebox.showerror("تعذر الحفظ",str(exc),parent=win)
         OarActionButton(footer,text="حفظ",command=save,bg="#20A83A",fg="white",font=("Segoe UI",12,"bold"),padx=28,pady=8).grid(row=0,column=2,padx=5)
-        OarActionButton(footer,text="طباعة",command=lambda:messagebox.showinfo("طباعة","يمكن طباعة الحركة بعد حفظها من سجل الإيرادات.",parent=win),bg="#D9EAF7",fg=navy,font=("Segoe UI",11,"bold"),padx=20,pady=8).grid(row=0,column=1,padx=5)
+        OarActionButton(footer,text="طباعة",command=lambda:self.print_treeview(reg_tree, "سجل الإيرادات – "+title),bg="#D9EAF7",fg=navy,font=("Segoe UI",11,"bold"),padx=20,pady=8).grid(row=0,column=1,padx=5)
         OarActionButton(footer,text="إغلاق",command=win.destroy,bg="#D9EAF7",fg=navy,font=("Segoe UI",11,"bold"),padx=20,pady=8).grid(row=0,column=3,padx=5)
 
         # Direct forms must provide the operational shortcuts in-place so the
@@ -3511,7 +4076,7 @@ class AcademyWindow(tk.Tk):
             OarActionButton(tools_bar,text="صرف أجور كباتن التجديف الشهرية",
                 command=self.add_rowing_monthly_captain_payment,
                 bg="#FFF0C2",fg="#735000",font=("Segoe UI",9,"bold"),padx=10,pady=5).pack(side="right",padx=3)
-        else:
+        elif is_kayak:
             OarActionButton(tools_bar,text="فتح ريت الكباتن",
                 command=self.show_kayak_captain_rates,
                 bg="#FFF0C2",fg="#735000",font=("Segoe UI",9,"bold"),padx=10,pady=5).pack(side="right",padx=3)
@@ -3521,7 +4086,8 @@ class AcademyWindow(tk.Tk):
         register.grid(row=2,column=0,sticky="ew",padx=10,pady=(0,8))
         register.grid_columnconfigure(0,weight=1)
         reg_head=tk.Frame(register,bg="#D7EBF8"); reg_head.pack(fill="x",padx=6,pady=(4,2))
-        tk.Label(reg_head,text="سجل الإيرادات المسجلة – "+("التجديف" if is_rowing else "الكاياك"),
+        register_activity_title={"KAYAKING":"الكاياك","ROWING":"التجديف","ERGOMETER":"الأرجوميتر","SUP":"SUP","YOGA":"اليوجا","LANCH":"اللانش","BOAT_RENTAL":"تأجير المراكب","GYM_RENT":"إيجار الجيم","OTHER":"الإيرادات الأخرى"}[activity_code]
+        tk.Label(reg_head,text="سجل الإيرادات المسجلة – "+register_activity_title,
                  bg="#D7EBF8",fg=navy,font=("Segoe UI",10,"bold")).pack(side="right")
         search_var=tk.StringVar()
         tk.Label(reg_head,text="بحث:",bg="#D7EBF8",fg=navy,font=("Segoe UI",9,"bold")).pack(side="right",padx=(12,3))
@@ -3598,7 +4164,7 @@ class AcademyWindow(tk.Tk):
             font=("Segoe UI",9,"bold"),padx=12,pady=4).pack(side="right",padx=4)
         def delete_direct_selected():
             if not reg_tree.selection():
-                messagebox.showwarning("حذف عملية الكاياك","حدد العملية المسجلة بالخطأ من سجل الإيرادات أولاً.",parent=win); return
+                messagebox.showwarning("حذف عملية الإيراد","حدد العملية المسجلة بالخطأ من سجل الإيرادات أولاً.",parent=win); return
             previous_tree=getattr(self,"current_workspace_tree",None)
             previous_columns=getattr(self,"current_workspace_columns",None)
             self.current_workspace_tree=reg_tree
@@ -3616,6 +4182,12 @@ class AcademyWindow(tk.Tk):
         OarActionButton(reg_actions,text="حذف العملية المحددة",command=delete_direct_selected,bg="#F7D9D9",fg="#7A1111",
             font=("Segoe UI",9,"bold"),padx=12,pady=4).pack(side="right",padx=4)
         OarActionButton(reg_actions,text="تحديث السجل",command=refresh_direct_register,bg="#EAF5FC",fg=navy,
+            font=("Segoe UI",9,"bold"),padx=10,pady=4).pack(side="right",padx=2)
+        OarActionButton(reg_actions,text="طباعة السجل",command=lambda:self.print_treeview(reg_tree,"سجل الإيرادات – "+register_activity_title),bg="#EAF5FC",fg=navy,
+            font=("Segoe UI",9,"bold"),padx=10,pady=4).pack(side="right",padx=2)
+        OarActionButton(reg_actions,text="Excel",command=lambda:self.export_treeview_xlsx(reg_tree,"سجل الإيرادات – "+register_activity_title),bg="#EAF5FC",fg=navy,
+            font=("Segoe UI",9,"bold"),padx=10,pady=4).pack(side="right",padx=2)
+        OarActionButton(reg_actions,text="PDF",command=lambda:self.print_treeview(reg_tree,"سجل الإيرادات – "+register_activity_title),bg="#EAF5FC",fg=navy,
             font=("Segoe UI",9,"bold"),padx=10,pady=4).pack(side="right",padx=2)
         refresh_direct_register()
         name_box.focus_set()
@@ -3930,7 +4502,8 @@ class AcademyWindow(tk.Tk):
             if canonical_display in captain_lookup:
                 captain_alias_display[rtl_text(str(alias_row['alias_name']).strip())]=canonical_display
         for alias_name,canonical_name in (("عمر الجيوش","عمر الجيوشي"),("عمر الجيوشى","عمر الجيوشي"),
-                ("حزة احمد","حمزة احمد"),("حكزة احمد","حمزة احمد"),("خكزة احمد","حمزة احمد")):
+                ("حزة احمد","حمزة احمد"),("حكزة احمد","حمزة احمد"),("خكزة احمد","حمزة احمد"),
+                ("حكزة","حمزة"),("حكزه","حمزة"),("خكزة","حمزة"),("حزة","حمزة")):
             canonical_display=rtl_text(canonical_name)
             if canonical_display in captain_lookup:
                 captain_alias_display[rtl_text(alias_name)]=canonical_display
@@ -4014,8 +4587,7 @@ class AcademyWindow(tk.Tk):
             captain_box=ttk.Combobox(line,textvariable=captain_var,values=options[1:],state="normal",justify="right",font=("Segoe UI",10),height=8)
             captain_box.grid(row=0,column=1,sticky="ew",padx=5,pady=2,ipady=1)
             captain_box.configure(state="normal")  # editable: type a full name or choose a listed name
-            self.attach_prefix_search(captain_box,options[1:])
-            captain_box.bind("<FocusOut>",lambda _e,v=captain_var:v.set(captain_alias_display.get(v.get()," ".join(v.get().split()))),add="+")
+            self.attach_captain_name_picker(captain_box,options[1:])
             rate_var=tk.StringVar(value="0.00")
             rate_entry=ttk.Entry(line,textvariable=rate_var,width=12,justify="center",font=("Segoe UI",10))
             rate_entry.grid(row=0,column=2,sticky="ew",padx=5,pady=2,ipady=1)
@@ -4028,8 +4600,7 @@ class AcademyWindow(tk.Tk):
         launch_box=ttk.Combobox(launch_line,textvariable=launch_var,values=options[1:],state="normal",justify="right",font=("Segoe UI",10),height=8)
         launch_box.grid(row=0,column=1,sticky="ew",padx=10,ipady=5)
         launch_box.configure(state="normal")  # editable: type a full name or choose a listed name
-        self.attach_prefix_search(launch_box,options[1:])
-        launch_box.bind("<FocusOut>",lambda _e:launch_var.set(captain_alias_display.get(launch_var.get()," ".join(launch_var.get().split()))),add="+")
+        self.attach_captain_name_picker(launch_box,options[1:])
         launch_rate_var=tk.StringVar(value="0.00")
         ttk.Entry(launch_line,textvariable=launch_rate_var,width=12,justify="center",font=("Segoe UI",10)).grid(row=0,column=0,padx=8,ipady=5)
         tk.Label(launch_line,text="الريت (جنيه)",bg="#D7ECFA",fg="#073B70",font=("Segoe UI",8,"bold")).grid(row=1,column=0,pady=(1,0))
@@ -4201,7 +4772,7 @@ class AcademyWindow(tk.Tk):
                 ("start","من الساعة (HH:MM)","text",None,"16:00"),
                 ("end","إلى الساعة (HH:MM)","text",None,"17:00"),
                 ("boat","نوع المركب / المركب","combo",list(bmap),next(iter(bmap))),
-                ("captain","الكابتن","combo",list(cmap),next(iter(cmap))),
+                ("captain","الكابتن (اختياري)","combo",list(cmap),next(iter(cmap))),
                 ("participants","أسماء المتدربين (اسم في كل سطر، بحد أقصى 4)","memo",None,customer_name),
                 ("notes","ملاحظات","memo",None,"")]
         def save(v,dialog):
@@ -4216,6 +4787,9 @@ class AcademyWindow(tk.Tk):
         return FormDialog(self,"متابعة تدريب التجديف",fields,save)
 
     def table_page(self,parent,columns,rows,actions,title):
+        # Resolve the active register kind locally; older code referenced `kind`
+        # without defining it, raising NameError while rendering asset rows.
+        kind=getattr(self,"current_workspace_kind",None)
         # Shared OARSAIL visual system for Revenue, Expenses, Rowing and Captains.
         # Keep the approved Segoe UI typography, blue/cyan palette and compact controls.
         parent.configure(bg="#DDF0FB")
@@ -4227,6 +4801,14 @@ class AcademyWindow(tk.Tk):
         search=tk.Entry(bar,textvariable=search_var,width=24,justify="right",font=("Segoe UI",9),relief="solid",bd=1)
         search.pack(side="right",padx=5,pady=5)
         tk.Label(bar,text="بحث في السجلات",bg="#D7EBF8",fg=navy,font=("Segoe UI",9,"bold")).pack(side="right",padx=4)
+        search_button=OarActionButton(bar,text="بحث",command=lambda:render(),bg="#279ACF",fg="white",
+            font=("Segoe UI",9,"bold"),padx=10,pady=4)
+        search_button.pack(side="right",padx=4,pady=3)
+        clear_search=OarActionButton(bar,text="مسح البحث",command=lambda:search_var.set(""),bg="#E8F3F8",fg=navy,
+            font=("Segoe UI",9,"bold"),padx=8,pady=4)
+        clear_search.pack(side="right",padx=3,pady=3)
+        search.bind("<Return>",lambda _e:(render(),"break")[1])
+        search.bind("<Control-a>",lambda _e:(search.select_range(0,"end"),"break")[1])
         # Compact command buttons in individually framed color accents.
         ttk.Style().configure("OarActionBar.TFrame",background="#DDF0FB")
         action_bar=ttk.Frame(parent,style="OarActionBar.TFrame")
@@ -4288,8 +4870,17 @@ class AcademyWindow(tk.Tk):
         for key,label,width in columns:
             tree.heading(key,text=label); tree.column(key,width=width,anchor="e")
         cached=[]
+        # Keep the displayed-row counter synchronized with search/date filtering.
+        status_var_ref=[None]
         for row in rows:
-            vals=[display_user_date(row.get(x[0], "")) if (x[0] == "date" or x[0].endswith("_date")) else row.get(x[0], "") for x in columns]
+            vals=[]
+            for key,label,width in columns:
+                value=row.get(key,"")
+                if kind=="assets" and key=="quantity" and float(value or 0)<=0:
+                    value="غير محدد – يحتاج جرد"
+                if key=="date" or key.endswith("_date"):
+                    value=display_user_date(value)
+                vals.append(value)
             raw_dates={}
             for key in date_keys:
                 try:
@@ -4321,6 +4912,8 @@ class AcademyWindow(tk.Tk):
                 tag="row_even" if visible_index % 2 == 0 else "row_odd"
                 tree.insert("","end",values=vals,tags=(tag,))
                 visible_index+=1
+            if status_var_ref[0] is not None:
+                status_var_ref[0].set(f"عدد السجلات المعروضة: {visible_index} | إجمالي السجلات المحملة: {len(cached)}")
         search_var.trace_add("write",render)
         if date_keys and period_vars:
             ttk.Button(period_bar,text="عرض الفترة",command=render).pack(side="right",padx=8)
@@ -4335,7 +4928,8 @@ class AcademyWindow(tk.Tk):
             OarActionButton(frame,text=label,command=fn,bg=fill,fg=navy,font=("Segoe UI",9,"bold"),
                 padx=7,pady=2,relief="raised",bd=1,highlightbackground=accent).pack(padx=1,pady=1)
 
-        status_var=tk.StringVar(value=f"عدد السجلات المعروضة: {len(tree.get_children(''))} | حدد سجلاً لعرض التفاصيل أو نسخ بياناته")
+        status_var=tk.StringVar(value=f"عدد السجلات المعروضة: {len(tree.get_children(''))} | إجمالي السجلات المحملة: {len(cached)}")
+        status_var_ref[0]=status_var
         status=tk.Label(parent,textvariable=status_var,bg="#E8F3F8",fg="#24445C",
                         anchor="e",font=("Segoe UI",9,"bold"),padx=10,pady=4)
         status.pack(fill="x",padx=8,pady=(0,6))
@@ -4428,7 +5022,7 @@ class AcademyWindow(tk.Tk):
     @staticmethod
     def _report_money_columns(headers):
         """Only aggregate monetary columns; never sum IDs, counts, rates, or durations."""
-        money_terms = ("مبلغ", "إجمالي", "المستحق", "المدفوع", "المتبقي", "المحصل", "الإيراد", "المصروف", "الرصيد", "عمولة", "نقدي", "بنك", "جنيه", "amount", "total", "revenue", "expense", "balance", "paid", "accrued", "remaining", "debit", "credit")
+        money_terms = ("مبلغ", "إجمالي", "المستحق", "المدفوع", "المتبقي", "المحصل", "الإيراد", "المصروف", "الرصيد", "عمولة", "نقدي", "بنك", "جنيه", "تكلفة", "القيمة", "الصافي", "مدين", "دائن", "داخل", "خارج", "amount", "total", "revenue", "expense", "balance", "paid", "accrued", "remaining", "debit", "credit", "cost", "value", "net", "inflow", "outflow")
         non_money_terms = ("عدد", "كود", "رقم", "معرف", "id", "count", "operations", "sessions", "minutes", "rate", "ريت")
         result=[]
         for i, header in enumerate(headers):
@@ -4445,9 +5039,21 @@ class AcademyWindow(tk.Tk):
             path=filedialog.asksaveasfilename(defaultextension=".xlsx",filetypes=[("Excel","*.xlsx")],initialfile="OarSailPro_Data.xlsx")
             if not path:return
             wb=Workbook(); ws=wb.active; ws.title="البيانات"; ws.sheet_view.rightToLeft=True
-            keys=list(reversed(list(tree["columns"]))); all_keys=list(tree["columns"]); positions=[all_keys.index(k) for k in keys]
-            ws.append([tree.heading(k,"text") for k in keys])
-            data_rows=[[list(tree.item(item,"values"))[i] for i in positions] for item in tree.get_children("")
+            # Add the academy logo to every exported Excel report when available.
+            logo_path=Path(__file__).resolve().parent.parent/"assets"/"oarsail_report_logo.png"
+            if logo_path.is_file():
+                try:
+                    from openpyxl.drawing.image import Image as XLImage
+                    logo=XLImage(str(logo_path)); logo.width=150; logo.height=65
+                    ws.add_image(logo,"A1")
+                    ws.append(["OARSAIL PLATINUM 2026", title])
+                    ws.append([])
+                except Exception:
+                    pass
+            keys,positions=report_visible_tree_columns(tree)
+            header_row=ws.max_row+1
+            ws.append([report_display_text(tree.heading(k,"text")) for k in keys])
+            data_rows=[[report_display_text(list(tree.item(item,"values"))[i]) for i in positions] for item in tree.get_children("")
                        if not (tree.item(item,"values") and str(tree.item(item,"values")[0]).strip()=="الإجمالي")]
             for values in data_rows: ws.append(values)
             # Totals are restricted to monetary columns; IDs, counts and durations are never summed.
@@ -4463,7 +5069,7 @@ class AcademyWindow(tk.Tk):
                         except (TypeError,ValueError): nums=[]; break
                     if nums: total_row[idx]=round(sum(nums),2)
                 ws.append(total_row)
-            for cell in ws[1]:
+            for cell in ws[header_row]:
                 cell.font=Font(name="Arial",bold=True,color="FFFFFF"); cell.fill=PatternFill("solid",fgColor="123047")
                 cell.alignment=Alignment(horizontal="right")
             for col in ws.columns:
@@ -4474,13 +5080,15 @@ class AcademyWindow(tk.Tk):
         except Exception as exc: messagebox.showerror("تعذر التصدير",str(exc))
 
     def print_treeview(self, tree, title="كشف بيانات"):
-        import html, tempfile
-        keys=list(reversed(list(tree["columns"]))); all_keys=list(tree["columns"]); positions=[all_keys.index(k) for k in keys]
-        headers=[tree.heading(k,"text") for k in keys]
-        rows=[[list(tree.item(item,"values"))[i] for i in positions] for item in tree.get_children("")
+        import html, tempfile, base64
+        keys,positions=report_visible_tree_columns(tree)
+        raw_headings=getattr(tree,"_oarsail_raw_headings",{})
+        raw_values=getattr(tree,"_oarsail_raw_values",{})
+        headers=[report_display_text(raw_headings.get(k,tree.heading(k,"text"))) for k in keys]
+        rows=[[report_display_text(list(raw_values.get(item,tree.item(item,"values")))[i]) for i in positions] for item in tree.get_children("")
               if not (tree.item(item,"values") and str(tree.item(item,"values")[0]).strip()=="الإجمالي")]
-        table="<table><thead><tr>"+"".join(f"<th>{html.escape(str(h))}</th>" for h in headers)+"</tr></thead><tbody>"
-        table+="".join("<tr>"+"".join(f"<td>{html.escape(str(v))}</td>" for v in row)+"</tr>" for row in rows)
+        table="<table><thead><tr>"+"".join(f"<th dir='auto'>{html.escape(str(h))}</th>" for h in headers)+"</tr></thead><tbody>"
+        table+="".join("<tr>"+"".join(f"<td dir='auto'>{html.escape(str(v))}</td>" for v in row)+"</tr>" for row in rows)
         if rows:
             total_cells=["الإجمالي"]+[""]*(len(headers)-1)
             for idx in self._report_money_columns(headers):
@@ -4491,28 +5099,75 @@ class AcademyWindow(tk.Tk):
                 if nums: total_cells[idx]=f"{sum(nums):,.2f}"
             table+="<tr class='total'>"+"".join(f"<td>{html.escape(str(v))}</td>" for v in total_cells)+"</tr>"
         table+="</tbody></table>"
-        style="body{font-family:Arial;margin:22px;color:#111}table{border-collapse:collapse;width:100%;font-size:11px}th,td{border:1px solid #777;padding:6px;text-align:right}th{background:#123047;color:white}.total td{font-weight:bold;background:#dceef5;border-top:2px solid #123047}tr:nth-child(even){background:#eee}@media print{@page{size:A4 landscape;margin:12mm}}"
-        doc=f"<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><title>{html.escape(title)}</title><style>{style}</style><h2>OARSAIL PLATINUM 2026</h2><h3>{html.escape(title)}</h3><p>تاريخ الاستخراج: {date.today().strftime('%d-%m-%Y')} — عدد السجلات: {len(rows)}</p>{table}<script>window.onload=()=>window.print()</script></html>"
+        style="body{font-family:Arial;margin:22px;color:#111;direction:rtl}table{border-collapse:collapse;width:100%;font-size:11px;direction:rtl}th,td{border:1px solid #777;padding:6px;text-align:right;unicode-bidi:plaintext}th{background:#003E68;color:white}.total td{font-weight:bold;background:#dceef5;border-top:2px solid #003E68}tr:nth-child(even){background:#eee}.report-logo{max-width:130px;max-height:85px;display:block;margin:0 auto 8px}@media print{@page{size:A4 landscape;margin:12mm}}"
+        logo_path=Path(__file__).resolve().parent.parent/"assets"/"oarsail_report_logo.png"
+        logo_html=""
+        if logo_path.is_file():
+            encoded=base64.b64encode(logo_path.read_bytes()).decode("ascii")
+            logo_html=f"<img class='report-logo' alt='شعار الأكاديمية' src='data:image/png;base64,{encoded}'>"
+        doc=f"<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><title>{html.escape(title)}</title><style>{style}</style>{logo_html}<h2>OARSAIL PLATINUM 2026</h2><h3>{html.escape(title)}</h3><p>تاريخ التقرير: {date.today().strftime('%d-%m-%Y')} — عدد السجلات: {len(rows)}</p>{table}<script>window.onload=()=>window.print()</script></html>"
         fd,path=tempfile.mkstemp(prefix="oarsail_print_",suffix=".html")
         with os.fdopen(fd,"w",encoding="utf-8") as f:f.write(doc)
         webbrowser.open(Path(path).as_uri())
 
     def preview_treeview(self, tree, title="معاينة التقرير"):
         """Open a complete, scrollable report preview before the user chooses print/PDF."""
-        import html, tempfile
-        keys=list(reversed(list(tree["columns"]))); all_keys=list(tree["columns"]); positions=[all_keys.index(k) for k in keys]
-        headers=[tree.heading(k,"text") for k in keys]
-        rows=[[list(tree.item(item,"values"))[i] for i in positions] for item in tree.get_children("")]
+        import html, tempfile, base64
+        keys,positions=report_visible_tree_columns(tree)
+        raw_headings=getattr(tree,"_oarsail_raw_headings",{})
+        raw_values=getattr(tree,"_oarsail_raw_values",{})
+        headers=[report_display_text(raw_headings.get(k,tree.heading(k,"text"))) for k in keys]
+        rows=[[report_display_text(list(raw_values.get(item,tree.item(item,"values")))[i]) for i in positions] for item in tree.get_children("")
+              if not (tree.item(item,"values") and str(tree.item(item,"values")[0]).strip()=="الإجمالي")]
         table="<table><thead><tr>"+"".join(f"<th>{html.escape(str(h))}</th>" for h in headers)+"</tr></thead><tbody>"
         for row in rows:
             vals=list(row)+[""]*max(0,len(headers)-len(row))
             table+="<tr>"+"".join(f"<td>{html.escape(str(v))}</td>" for v in vals[:len(headers)])+"</tr>"
+        if rows:
+            total_cells=["الإجمالي"]+[""]*(len(headers)-1)
+            for idx in self._report_money_columns(headers):
+                nums=[]
+                for row in rows:
+                    try: nums.append(float(str(row[idx]).replace(",","").replace("ج.م","").strip()))
+                    except (ValueError,TypeError,IndexError): nums=[]; break
+                if nums: total_cells[idx]=f"{sum(nums):,.2f}"
+            table+="<tr class='total'>"+"".join(f"<td>{html.escape(str(v))}</td>" for v in total_cells)+"</tr>"
         table+="</tbody></table>"
-        style="""*{box-sizing:border-box}body{font-family:Arial,sans-serif;margin:0;color:#111;background:#e8eef2;direction:rtl}.toolbar{position:sticky;top:0;z-index:5;background:#123047;padding:10px 16px;display:flex;gap:8px;justify-content:flex-start;flex-wrap:wrap}.toolbar button{font-size:16px;padding:10px 18px;cursor:pointer;border:1px solid #fff;border-radius:4px;background:#e0f2f8;color:#123047}.paper{background:#fff;padding:24px;max-width:1500px;width:96%;margin:18px auto;box-shadow:0 1px 8px #999;overflow:visible}.paper h2,.paper h3{text-align:center}table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:13px;direction:rtl}thead{display:table-header-group}th,td{border:1px solid #777;padding:8px 7px;text-align:right;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;vertical-align:top;line-height:1.55}th{background:#123047;color:white}tr:nth-child(even){background:#eee} @page{size:A4 landscape;margin:12mm} @media print{body{background:white;margin:0}.toolbar{display:none}.paper{box-shadow:none;margin:0;padding:0;width:100%;max-width:none}table{font-size:10pt}th,td{padding:5px;break-inside:avoid}tr{break-inside:avoid}}"""
-        doc=f"<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>{html.escape(title)}</title><style>{style}</style><div class='toolbar'><button onclick='window.print()'>طباعة / حفظ PDF</button><button onclick='document.querySelector(`.paper`).style.zoom=(parseFloat(document.querySelector(`.paper`).style.zoom||1)+.1).toFixed(2)'>تكبير التقرير</button><button onclick='document.querySelector(`.paper`).style.zoom=Math.max(.6,parseFloat(document.querySelector(`.paper`).style.zoom||1)-.1).toFixed(2)'>تصغير التقرير</button><button onclick='window.close()'>إغلاق المعاينة</button></div><main class='paper'><h2>OARSAIL PLATINUM 2026</h2><h3>{html.escape(title)}</h3><p>تاريخ الاستخراج: {date.today().strftime('%d-%m-%Y')} — عدد البنود: {len(rows)}</p>{table}</main></html>"
+        style="""*{box-sizing:border-box}body{font-family:Arial,sans-serif;margin:0;color:#111;background:#e8eef2;direction:rtl}.toolbar{position:sticky;top:0;z-index:5;background:#123047;padding:10px 16px;display:flex;gap:8px;justify-content:flex-start;flex-wrap:wrap}.toolbar button{font-size:16px;padding:10px 18px;cursor:pointer;border:1px solid #fff;border-radius:4px;background:#e0f2f8;color:#123047}.paper{background:#fff;padding:24px;max-width:1500px;width:96%;margin:18px auto;box-shadow:0 1px 8px #999;overflow:visible}.paper h2,.paper h3{text-align:center}table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:13px;direction:rtl}thead{display:table-header-group}th,td{border:1px solid #777;padding:8px 7px;text-align:right;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;vertical-align:top;line-height:1.55}th{background:#123047;color:white}.total td{font-weight:bold;background:#dceef5;border-top:2px solid #123047}tr:nth-child(even){background:#eee} @page{size:A4 landscape;margin:12mm} @media print{body{background:white;margin:0}.toolbar{display:none}.paper{box-shadow:none;margin:0;padding:0;width:100%;max-width:none}table{font-size:10pt}th,td{padding:5px;break-inside:avoid}tr{break-inside:avoid}}"""
+        logo_path=Path(__file__).resolve().parent.parent/"assets"/"oarsail_report_logo.png"
+        logo_html=""
+        if logo_path.is_file():
+            encoded=base64.b64encode(logo_path.read_bytes()).decode("ascii")
+            logo_html=f"<img class='report-logo' alt='شعار الأكاديمية' src='data:image/png;base64,{encoded}'>"
+        doc=f"<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>{html.escape(title)}</title><style>{style}.report-logo{{max-width:130px;max-height:85px;display:block;margin:0 auto 8px}}</style><div class='toolbar'><button onclick='window.print()'>طباعة / حفظ PDF</button><button onclick='document.querySelector(`.paper`).style.zoom=(parseFloat(document.querySelector(`.paper`).style.zoom||1)+.1).toFixed(2)'>تكبير التقرير</button><button onclick='document.querySelector(`.paper`).style.zoom=Math.max(.6,parseFloat(document.querySelector(`.paper`).style.zoom||1)-.1).toFixed(2)'>تصغير التقرير</button><button onclick='window.close()'>إغلاق المعاينة</button></div><main class='paper'>{logo_html}<h2>OARSAIL PLATINUM 2026</h2><h3>{html.escape(title)}</h3><p>تاريخ التقرير: {date.today().strftime('%d-%m-%Y')} — عدد البنود: {len(rows)}</p>{table}</main></html>"
         fd,path=tempfile.mkstemp(prefix="oarsail_preview_",suffix=".html")
         with os.fdopen(fd,"w",encoding="utf-8") as f:f.write(doc)
         webbrowser.open(Path(path).as_uri())
+
+    def cancel_selected_financial_source(self, source_type):
+        """Admin-only audited reversal; original source and journals are retained."""
+        if not self.require_admin_correction(): return
+        tree=getattr(self,"current_workspace_tree",None); keys=getattr(self,"current_workspace_columns",[])
+        if tree is None or not tree.winfo_exists() or not tree.selection():
+            messagebox.showwarning("إلغاء محاسبي","حدد العملية المطلوب إلغاؤها أولاً."); return
+        rec=dict(zip(keys,tree.item(tree.selection()[0],"values")))
+        pk={"PLATFORM_SERVICE":"service_id","PLATFORM_COLLECTION":"collection_id","WAFFARHA_COLLECTION":"collection_id","TRANSFER":"transfer_id","REFUND":"refund_id"}[source_type]
+        try: sid=int(rec[pk])
+        except Exception:
+            messagebox.showerror("إلغاء محاسبي","تعذر تحديد رقم العملية."); return
+        reason=simpledialog.askstring("سبب الإلغاء المحاسبي",f"أدخل سبب إلغاء العملية رقم {sid}:",parent=self)
+        if reason is None: return
+        if not reason.strip():
+            messagebox.showwarning("سبب الإلغاء","سبب الإلغاء إلزامي."); return
+        day=simpledialog.askstring("تاريخ القيد العكسي","أدخل تاريخ القيد العكسي بصيغة YYYY-MM-DD:",initialvalue=date.today().isoformat(),parent=self)
+        if day is None: return
+        if not messagebox.askyesno("تأكيد الإلغاء",f"سيتم الاحتفاظ بالعملية الأصلية وإنشاء قيود عكسية متوازنة بتاريخ {day}. لا يمكن تكرار الإلغاء. هل تريد المتابعة؟",parent=self): return
+        try:
+            result=db.cancel_financial_source(source_type,sid,day,reason.strip(),self.user["user_id"])
+            messagebox.showinfo("تم الإلغاء المحاسبي",f"تم الاحتفاظ بالسجل الأصلي وإنشاء القيود العكسية: {', '.join(map(str,result['reversal_journals']))}",parent=self)
+            self.refresh_current()
+        except Exception as exc:
+            messagebox.showerror("تعذر الإلغاء المحاسبي",str(exc),parent=self)
 
     def delete_selected_record(self, source_type):
         """Delete only source types covered by the verified backup-and-integrity workflow."""
@@ -4538,11 +5193,14 @@ class AcademyWindow(tk.Tk):
         except Exception:
             messagebox.showerror("حذف العملية","تعذر تحديد رقم السجل المحدد."); return
         labels={"REVENUE":"الإيراد","EXPENSE":"المصروف","SUBSCRIPTION":"الاشتراك","CAPTAIN_PAYMENT":"أجر الكابتن", "COLLECTION":"تحصيل وافرها", "TRANSFER":"تحويل", "REFUND":"مردود"}
-        if not messagebox.askyesno("تأكيد الحذف النهائي",f"هل تريد حذف {labels[source_type]} رقم {sid} نهائيًا؟\n\nسيُنشئ النظام نسخة احتياطية قبل الحذف، ثم يحذف القيود التابعة فقط إذا كانت الفترة مفتوحة ولا توجد ارتباطات أو تسويات تمنع الحذف، دون إنشاء قيد عكسي أو بديل. لا يمكن التراجع من داخل البرنامج."):
+        reason=simpledialog.askstring("سبب الإلغاء",f"أدخل سبب إلغاء {labels[source_type]} رقم {sid}:")
+        if not reason or not reason.strip():
+            messagebox.showwarning("إلغاء العملية","سبب الإلغاء إلزامي؛ لم يتم إجراء أي تغيير."); return
+        if not messagebox.askyesno("تأكيد إلغاء العملية",f"سيتم إلغاء {labels[source_type]} رقم {sid} مع الاحتفاظ بالسجل والقيد الأصلي وسطور اليومية وسجل التدقيق. سيُنشئ النظام نسخة احتياطية قبل الحذف. لن يُحذف أي سجل ولن يُنشأ قيد عكسي. هل تريد المتابعة؟"):
             return
         try:
-            result=db.delete_financial_source(source_type,sid,self.user["user_id"])
-            messagebox.showinfo("تم الحذف",f"تم حذف السجل بعد إنشاء نسخة احتياطية.\nعدد القيود التابعة المحذوفة: {result['journal_count']}\nمسار النسخة الاحتياطية:\n{result.get('backup_path','')}")
+            result=db.delete_financial_source(source_type,sid,self.user["user_id"],reason=reason.strip())
+            messagebox.showinfo("تم إلغاء العملية",f"تم إلغاء العملية مع الاحتفاظ بالسجل والقيد الأصلي.\nعدد القيود الأصلية المستبعدة من اليومية النشطة: {result['journal_count']}\nالنسخة الاحتياطية: {result.get('backup_path','')}")
             self.refresh_current()
         except Exception as exc:
             messagebox.showerror("تعذر الحذف",str(exc))
@@ -4573,18 +5231,21 @@ class AcademyWindow(tk.Tk):
                   ("تفعيل / إيقاف المحدد",lambda:self.toggle_selected_master_record("suppliers")),
                   ("مطابقة فواتير المورد المحدد",self.show_supplier_expense_reconciliation)]
         elif kind=="platform_services":
-            cols=[("service_id","رقم",65),("platform_code","المنصة",100),("service_date","تاريخ الخدمة",110),("external_reference","المرجع الخارجي",130),("description","البيان",180),("gross_amount","الإجمالي",100),("commission_amount","العمولة",90),("receivable_amount","صافي المستحق",100),("collected_amount","المحصل",100),("outstanding_amount","المتبقي",100)]
+            cols=[("service_id","رقم",65),("platform_code","المنصة",100),("service_date","تاريخ الخدمة",110),("external_reference","المرجع الخارجي",130),("description","البيان",180),("gross_amount","الإجمالي",100),("commission_amount","العمولة",90),("receivable_amount","صافي المستحق",100),("collected_amount","المحصل",100),("outstanding_amount","المتبقي",100),("financial_status","الحالة المحاسبية",115)]
             with self.conn() as c:
                 rows=[dict(r) for r in c.execute("""SELECT s.*,
                   COALESCE((SELECT SUM(x.amount) FROM institutional_collections x WHERE x.service_id=s.service_id),0) collected_amount,
-                  s.receivable_amount-COALESCE((SELECT SUM(x.amount) FROM institutional_collections x WHERE x.service_id=s.service_id),0) outstanding_amount
-                  FROM institutional_services s ORDER BY s.service_id DESC LIMIT 1000""")]
+                  s.receivable_amount-COALESCE((SELECT SUM(x.amount) FROM institutional_collections x WHERE x.service_id=s.service_id),0) outstanding_amount,
+                  CASE WHEN z.cancellation_id IS NULL THEN 'ساري' ELSE 'ملغي بعكس محاسبي' END financial_status
+                  FROM institutional_services s LEFT JOIN financial_source_cancellations z ON z.source_type='PLATFORM_SERVICE' AND z.source_id=s.service_id
+                  ORDER BY s.service_id DESC LIMIT 1000""")]
             acts=[("إثبات خدمة منصة",self.add_platform_service),
                   ("تحصيل مستحق منصة",self.add_platform_collection),
+                  ("إلغاء الخدمة المحددة بقيد عكسي",lambda:self.cancel_selected_financial_source("PLATFORM_SERVICE")),
                   ("تقرير مستحقات المنصات",lambda:self.show_waffarha_receivables_report(date.today().replace(day=1).isoformat(),date.today().isoformat()))]
         elif kind=="accounts":
             cols=[("account_code","كود الحساب",100),("account_name","اسم الحساب",240),("account_type","نوع الحساب",140),("parent_code","الحساب الرئيسي",120),("is_active","نشط",70)]
-            with self.conn() as c: rows=[dict(r) for r in c.execute("SELECT * FROM accounts ORDER BY account_code")]
+            with self.conn() as c: rows=[dict(r) for r in c.execute("SELECT * FROM accounts WHERE COALESCE(system_managed,0)=0 ORDER BY account_code")]
             acts=[("إضافة حساب / عميل / جهة",self.manage_accounts),
                   ("تعديل اسم الحساب المحدد",self.edit_selected_account_metadata),
                   ("إنشاء حساب طرف مستقل",self.manage_party_account),
@@ -4664,8 +5325,28 @@ class AcademyWindow(tk.Tk):
                   ("تعديل بيانات المحدد",lambda:self.edit_selected_master_record("boats")),
                   ("تفعيل / إيقاف المحدد",lambda:self.toggle_selected_master_record("boats"))]
         elif kind=="revenues":
-            cols=[("revenue_id","رقم",65),("revenue_date","التاريخ",100),("activity_name","النشاط",140),("description","البيان",220),("total_amount","الإجمالي",100),("cash_amount","نقدي",90),("bank_amount","بنك",90),("vodafone_amount","فودافون",90),("waffarha_amount","وافرها",90)]
-            with self.conn() as c: rows=[dict(r) for r in c.execute("""SELECT r.*,a.activity_name FROM revenues r JOIN activities a USING(activity_id) ORDER BY revenue_id DESC LIMIT 1000""")]
+            cols=[("revenue_id","رقم",65),("revenue_date","التاريخ",100),("activity_name","النشاط",140),("description","البيان",220),("total_amount","الإجمالي",100),("cash_amount","نقدي",90),("bank_amount","بنك",90),("vodafone_amount","فودافون",90),("waffarha_amount","وافرها",90),("financial_status","الحالة",85)]
+            with self.conn() as c: rows=[dict(r) for r in c.execute("""SELECT r.*,a.activity_name,CASE WHEN COALESCE(r.is_cancelled,0)=1 THEN 'ملغي' ELSE 'ساري' END financial_status FROM revenues r JOIN activities a USING(activity_id) ORDER BY r.revenue_date DESC,r.revenue_id DESC LIMIT 1000""")]
+            # Daily subtotals are read-only summary rows; original transactions remain individually editable/deletable.
+            daily={}
+            for r in rows:
+                if int(r.get("is_cancelled") or 0):
+                    continue
+                day=str(r.get("revenue_date") or "")
+                bucket=daily.setdefault(day,{"count":0,"total":0.0,"cash":0.0,"bank":0.0,"vodafone":0.0,"waffarha":0.0})
+                bucket["count"]+=1
+                for key in ("total_amount","cash_amount","bank_amount","vodafone_amount","waffarha_amount"):
+                    bucket[{"total_amount":"total","cash_amount":"cash","bank_amount":"bank","vodafone_amount":"vodafone","waffarha_amount":"waffarha"}[key]]+=float(r.get(key) or 0)
+            transaction_rows=rows
+            ordered_rows=[]
+            for day,b in sorted(daily.items(),reverse=True):
+                ordered_rows.append({"revenue_id":f"DAY-{day}","revenue_date":day,"activity_name":"إجمالي اليوم",
+                    "description":f"عدد العمليات: {b['count']}","total_amount":round(b['total'],2),
+                    "cash_amount":round(b['cash'],2),"bank_amount":round(b['bank'],2),
+                    "vodafone_amount":round(b['vodafone'],2),"waffarha_amount":round(b['waffarha'],2)})
+                ordered_rows.extend(r for r in transaction_rows if str(r.get("revenue_date") or "")==day)
+            ordered_rows.extend(r for r in transaction_rows if int(r.get("is_cancelled") or 0))
+            rows=ordered_rows
             acts=[("إضافة إيراد",self.add_revenue),("تسجيل مردود إيرادات",self.add_refund),
                   ("مردودات الإيرادات المسجلة",lambda:self.open_workspace_page("مردودات الإيرادات","refunds")),
                   ("تعديل بيانات المحدد",lambda:self.edit_selected_record_fields("revenues")),
@@ -4673,7 +5354,7 @@ class AcademyWindow(tk.Tk):
                   ("تعديل ريت الكباتن للعملية المحددة",self.edit_selected_kayak_captain_rates),
                   ("تسجيل ريت الكباتن للعملية المحددة",self.assign_selected_kayak_captain_rates),
                   ("كشف ريت كباتن الكاياك",self.show_kayak_captain_rates),
-                  ("حذف الإيراد المحدد",lambda:self.delete_selected_record("REVENUE"))]
+                  ("إلغاء الإيراد المحدد",lambda:self.delete_selected_record("REVENUE"))]
         elif kind=="subscriptions":
             cols=[("sale_id","رقم",60),("sale_date","تاريخ البيع",95),("plan_name","الخطة",145),
                   ("customer_name","العميل",145),("amount","القيمة",90),("payment_method","السداد",80),
@@ -4684,17 +5365,18 @@ class AcademyWindow(tk.Tk):
                     MAX(0,p.sessions_count-s.sessions_used) AS sessions_remaining
                     FROM subscription_sales s JOIN subscription_plans p USING(plan_id)
                     ORDER BY sale_id DESC LIMIT 1000""")]
-            subscription_total=round(sum(float(r.get("amount") or 0) for r in rows),2)
-            subscription_sessions=sum(int(r.get("sessions_count") or 0) for r in rows)
-            subscription_remaining=sum(int(r.get("sessions_remaining") or 0) for r in rows)
+            active_subscriptions=[r for r in rows if str(r.get("status") or "ACTIVE").upper()!="CANCELLED"]
+            subscription_total=round(sum(float(r.get("amount") or 0) for r in active_subscriptions),2)
+            subscription_sessions=sum(int(r.get("sessions_count") or 0) for r in active_subscriptions)
+            subscription_remaining=sum(int(r.get("sessions_remaining") or 0) for r in active_subscriptions)
             rows.append({"sale_id":"—","sale_date":"","plan_name":"الإجمالي",
-                "customer_name":f"{len(rows)} اشتراك","amount":subscription_total,"payment_method":"—",
+                "customer_name":f"{len(active_subscriptions)} اشتراك نشط","amount":subscription_total,"payment_method":"—",
                 "sessions_count":subscription_sessions,"sessions_used":"—",
                 "sessions_remaining":subscription_remaining,"expiry_date":"—","status":"—"})
             acts=[("بيع اشتراك",self.add_subscription),("تسجيل جلسة",self.add_attendance),
                   ("تصحيح بيانات الاشتراك المحدد",self.correct_selected_subscription_sale)]
         elif kind=="expenses":
-            cols=[("expense_id","رقم",65),("expense_date","التاريخ",100),
+            cols=[("expense_id","رقم",65),("expense_date","التاريخ",100),("financial_status","الحالة",85),
                   ("activity_name","النشاط",125),("main_category_name","البند الرئيسي",185),
                   ("sub_category_name","البند الفرعي",220),("supplier_name","المورد",140),
                   ("description","البيان",190),("amount","صافي المبلغ",100),
@@ -4713,8 +5395,29 @@ class AcademyWindow(tk.Tk):
                     LEFT JOIN expense_categories ec ON ec.category_id=e.category_id
                     LEFT JOIN expense_main_categories m ON m.main_category_id=COALESCE(e.main_category_id,ec.main_category_id)
                     LEFT JOIN expense_subcategories sc ON sc.sub_category_id=COALESCE(e.sub_category_id,ec.sub_category_id)
-                    ORDER BY e.expense_id DESC LIMIT 1000""")]
-            expense_total=round(sum(float(r.get("amount") or 0) for r in rows),2)
+                    ORDER BY e.expense_date DESC,e.expense_id DESC LIMIT 1000""")]
+            rows.sort(key=lambda r:(str(r.get("expense_date") or ""), int(r.get("expense_id") or 0)), reverse=True)
+            daily={}
+            for r in rows:
+                if int(r.get("is_cancelled") or 0):
+                    continue
+                day=str(r.get("expense_date") or "")
+                bucket=daily.setdefault(day,{"count":0,"amount":0.0,"cash":0.0,"bank":0.0,"vodafone":0.0,"other":0.0})
+                bucket["count"]+=1
+                for source,target in (("amount","amount"),("cash_amount","cash"),("bank_amount","bank"),("vodafone_amount","vodafone"),("other_bank_amount","other")):
+                    bucket[target]+=float(r.get(source) or 0)
+            transaction_rows=rows
+            ordered_rows=[]
+            for day,b in sorted(daily.items(),reverse=True):
+                ordered_rows.append({"expense_id":f"DAY-{day}","expense_date":day,"activity_name":"إجمالي اليوم",
+                    "main_category_name":"إجمالي المصروفات اليومية","sub_category_name":"—","supplier_name":"—",
+                    "description":f"عدد العمليات: {b['count']}","amount":round(b['amount'],2),
+                    "cash_amount":round(b['cash'],2),"bank_amount":round(b['bank'],2),
+                    "vodafone_amount":round(b['vodafone'],2),"other_bank_amount":round(b['other'],2),"expense_account_code":"—"})
+                ordered_rows.extend(r for r in transaction_rows if str(r.get("expense_date") or "")==day)
+            ordered_rows.extend(r for r in transaction_rows if int(r.get("is_cancelled") or 0))
+            rows=ordered_rows
+            expense_total=round(sum(float(r.get("amount") or 0) for r in transaction_rows if not int(r.get("is_cancelled") or 0)),2)
             rows.append({"expense_id":"—","expense_date":"","activity_name":"—","main_category_name":"الإجمالي",
                          "sub_category_name":"","supplier_name":"—","description":f"عدد العمليات: {len(rows)}",
                          "amount":expense_total,"cash_amount":"—","bank_amount":"—","vodafone_amount":"—",
@@ -4722,11 +5425,11 @@ class AcademyWindow(tk.Tk):
             acts=[("إضافة مصروف",self.add_expense),("تأجير مراكب من الغير",self.add_boat_rental_expense),("إدارة دليل المصروفات",self.manage_expense_taxonomy),
                   ("تسجيل مردود إيرادات",self.add_refund),
                   ("تعديل بيانات المحدد",lambda:self.edit_selected_record_fields("expenses")),
-                  ("حذف المصروف المحدد",lambda:self.delete_selected_record("EXPENSE"))]
+                  ("إلغاء المصروف المحدد",lambda:self.delete_selected_record("EXPENSE"))]
         elif kind=="collections":
-            cols=[("collection_id","رقم",65),("collection_date","التاريخ",100),("revenue_id","رقم الإيراد",100),("amount","المبلغ",100),("bank_account_code","حساب البنك",100)]
-            with self.conn() as c: rows=[dict(r) for r in c.execute("SELECT * FROM waffarha_collections ORDER BY collection_id DESC LIMIT 1000")]
-            acts=[("تسجيل تحصيل",self.add_collection),("عرض تفاصيل التحصيل المحدد",self.show_selected_workspace_record)]
+            cols=[("collection_id","رقم",65),("collection_date","التاريخ",100),("revenue_id","رقم الإيراد",100),("amount","المبلغ",100),("bank_account_code","حساب البنك",100),("financial_status","الحالة المحاسبية",115)]
+            with self.conn() as c: rows=[dict(r) for r in c.execute("SELECT w.*,CASE WHEN z.cancellation_id IS NULL THEN 'ساري' ELSE 'ملغي بعكس محاسبي' END financial_status FROM waffarha_collections w LEFT JOIN financial_source_cancellations z ON z.source_type='WAFFARHA_COLLECTION' AND z.source_id=w.collection_id ORDER BY w.collection_id DESC LIMIT 1000")]
+            acts=[("تسجيل تحصيل",self.add_collection),("إلغاء التحصيل المحدد بقيد عكسي",lambda:self.cancel_selected_financial_source("WAFFARHA_COLLECTION")),("عرض تفاصيل التحصيل المحدد",self.show_selected_workspace_record)]
         elif kind=="captains_pay":
             cols=[("payment_id","رقم",60),("payment_date","تاريخ الصرف الفعلي",115),("captain_name","الكابتن",145),
                   ("wage_type_label","نوع الأجر",115),("payment_status","حالة العملية",105),
@@ -4751,19 +5454,19 @@ class AcademyWindow(tk.Tk):
                   ("تعديل ملاحظات المحدد",lambda:self.edit_selected_record_fields("captain_payments")),
                   ("عرض تفاصيل الأجر المحدد",self.show_selected_workspace_record)]
         elif kind=="transfers":
-            cols=[("transfer_id","رقم",65),("transfer_date","التاريخ",100),("from_account_code","من حساب",100),("to_account_code","إلى حساب",100),("amount","المبلغ",100),("fee_amount","المصروف البنكي",105),("description","البيان",220)]
-            with self.conn() as c: rows=[dict(r) for r in c.execute("SELECT * FROM account_transfers ORDER BY transfer_id DESC LIMIT 1000")]
-            acts=[("تحويل جديد",self.add_transfer),("عرض تفاصيل التحويل المحدد",self.show_selected_workspace_record)]
+            cols=[("transfer_id","رقم",65),("transfer_date","التاريخ",100),("from_account_code","من حساب",100),("to_account_code","إلى حساب",100),("amount","المبلغ",100),("fee_amount","المصروف البنكي",105),("description","البيان",220),("financial_status","الحالة المحاسبية",115)]
+            with self.conn() as c: rows=[dict(r) for r in c.execute("SELECT t.*,CASE WHEN z.cancellation_id IS NULL THEN 'ساري' ELSE 'ملغي بعكس محاسبي' END financial_status FROM account_transfers t LEFT JOIN financial_source_cancellations z ON z.source_type='TRANSFER' AND z.source_id=t.transfer_id ORDER BY t.transfer_id DESC LIMIT 1000")]
+            acts=[("تحويل جديد",self.add_transfer),("إلغاء التحويل المحدد بقيد عكسي",lambda:self.cancel_selected_financial_source("TRANSFER")),("عرض تفاصيل التحويل المحدد",self.show_selected_workspace_record)]
         elif kind=="refunds":
-            cols=[("refund_id","رقم",65),("refund_date","التاريخ",100),("source_type","المصدر",120),("source_id","رقم المصدر",100),("amount","المبلغ",100),("payment_account_code","حساب الصرف",100),("reason","السبب",220)]
-            with self.conn() as c: rows=[dict(r) for r in c.execute("SELECT * FROM refunds ORDER BY refund_id DESC LIMIT 1000")]
-            acts=[("مردود جديد",self.add_refund),("عرض تفاصيل المردود المحدد",self.show_selected_workspace_record)]
+            cols=[("refund_id","رقم",65),("refund_date","التاريخ",100),("source_type","المصدر",120),("source_id","رقم المصدر",100),("amount","المبلغ",100),("payment_account_code","حساب الصرف",100),("reason","السبب",220),("financial_status","الحالة المحاسبية",115)]
+            with self.conn() as c: rows=[dict(r) for r in c.execute("SELECT f.*,CASE WHEN z.cancellation_id IS NULL THEN 'ساري' ELSE 'ملغي بعكس محاسبي' END financial_status FROM refunds f LEFT JOIN financial_source_cancellations z ON z.source_type='REFUND' AND z.source_id=f.refund_id ORDER BY f.refund_id DESC LIMIT 1000")]
+            acts=[("مردود جديد",self.add_refund),("إلغاء المردود المحدد بقيد عكسي",lambda:self.cancel_selected_financial_source("REFUND")),("عرض تفاصيل المردود المحدد",self.show_selected_workspace_record)]
         elif kind=="custody":
             cols=[("custody_id","رقم",60),("item_name","العهدة / المعدة",180),("owner_name","المالك",140),("category","الفئة",110),("quantity","العدد",70),("received_date","تاريخ الاستلام",100),("location","الموقع",120),("condition","الحالة",100),("document_ref","مستند الاستلام",110),("status","الحالة الحالية",100),("return_date","تاريخ الرد",100)]
             rows=db.list_custody_items()
             acts=[("إضافة عهدة / ممتلكات الغير",self.add_custody_item),("رد العهدة المحددة",self.return_selected_custody_item),("تحديث",lambda:self.open_workspace_page("سجل الأمانات وممتلكات الغير","custody"))]
         elif kind=="assets":
-            cols=[("asset_id","رقم",55),("asset_code","كود الأصل",95),("asset_name","اسم المعدة / الأصل",190),("category","التصنيف",130),("quantity","العدد",65),("acquisition_date","تاريخ الورود",105),("acquisition_cost","تكلفة الاقتناء (جنيه)",125),("market_value","القيمة السوقية الحالية (جنيه)",145),("valuation_date","تاريخ التقييم",105),("location","الموقع",130),("condition_status","الحالة",110),("custodian","المسؤول",130),("useful_life_months","العمر بالشهور",90),("acquisition_journal_id","قيد محاسبي",85),("notes","ملاحظات",180)]
+            cols=[("asset_id","",0),("acquisition_journal_id","",0),("asset_name","اسم المعدة / الأصل",230),("category","التصنيف",150),("quantity","العدد",95),("acquisition_date","تاريخ الاقتناء",110),("acquisition_cost","إجمالي تكلفة الشراء (جنيه)",145),("market_value","القيمة السوقية الحالية (جنيه)",150),("valuation_date","تاريخ التقييم",110),("location","الموقع",130),("condition_status","الحالة",110),("custodian","المسؤول",130),("useful_life_months","العمر بالشهور",90),("notes","ملاحظات",220)]
             with self.conn() as c: rows=[dict(r) for r in c.execute("SELECT * FROM fixed_assets WHERE is_active=1 ORDER BY acquisition_date DESC,asset_id DESC")]
             acts=[("إضافة أصل وقيد اقتنائه",self.add_asset),
                   ("تعديل البيانات الوصفية",self.edit_selected_fixed_asset_metadata),
@@ -4773,6 +5476,9 @@ class AcademyWindow(tk.Tk):
                   ("سجل التقييمات السوقية",self.show_selected_asset_valuations),
                   ("تقرير الإهلاك",lambda:self.show_advanced_accounting_report("سجل وإهلاك الأصول الثابتة",date.today().replace(day=1).isoformat(),date.today().isoformat())),
                   ("تقرير الأصول المستبعدة",self.show_fixed_asset_disposals),
+                  ("تسجيل واقعة فقد / تلف / كسر معدة والتعويض",self.open_equipment_incident_form),
+                  ("سجل الوقائع والتعويضات",self.show_equipment_incident_register),
+                  ("كشف أصناف الأصول والمعدات: الاسم والعدد وتاريخ الاقتناء والسعر",self.show_asset_equipment_acquisition_register),
                   ("إحصائية الأصول والمعدات والعهد",self.show_fixed_asset_statistics),
                   ("تحديث القائمة",lambda:self.open_workspace_page("سجل الأصول والمعدات وأسعار الشراء","assets"))]
         elif kind=="journal":
@@ -4874,9 +5580,9 @@ class AcademyWindow(tk.Tk):
         rid=self._selected_workspace_record(pks[kind])
         if rid is None: return
         fields_by_kind={
-            "captains":[("captain_name","اسم الكابتن","text"),("phone","الهاتف","text"),("email","البريد الإلكتروني","text"),("whatsapp_opt_in","موافقة واتساب (1/0)","text")],
+            "captains":[("captain_name","اسم الكابتن","text"),("phone","الهاتف","text"),("email","البريد الإلكتروني","text"),("national_id","الرقم القومي (اختياري)","text"),("whatsapp_opt_in","موافقة واتساب (1/0)","text")],
             "boats":[("boat_code","كود المركب","text"),("boat_name","اسم المركب","text"),("boat_type","نوع المركب","text"),("participant_capacity","سعة الأفراد","text"),("status","الحالة","text"),("notes","ملاحظات","memo")],
-            "suppliers":[("supplier_name","اسم المورد","text"),("phone","الهاتف","text"),("email","البريد الإلكتروني","text"),("tax_number","الرقم الضريبي","text"),("address","العنوان","text"),("notes","ملاحظات","memo")],
+            "suppliers":[("supplier_name","اسم المورد","text"),("phone","الهاتف","text"),("email","البريد الإلكتروني","text"),("national_id","الرقم القومي (اختياري)","text"),("tax_number","الرقم الضريبي","text"),("address","العنوان","text"),("notes","ملاحظات","memo")],
         }
         try:
             with self.conn() as c:
@@ -4994,7 +5700,7 @@ class AcademyWindow(tk.Tk):
             return
         with self.conn() as c:
             row=c.execute("SELECT * FROM revenues WHERE revenue_id=?",(revenue_id,)).fetchone()
-            accounts=c.execute("SELECT account_code,account_name FROM accounts WHERE is_active=1 ORDER BY account_code").fetchall()
+            accounts=c.execute("SELECT account_code,account_name FROM accounts WHERE is_active=1 AND COALESCE(system_managed,0)=0 ORDER BY account_code").fetchall()
         if row is None:
             messagebox.showwarning("تعديل الإيراد","العملية غير موجودة.")
             return
@@ -5267,7 +5973,7 @@ class AcademyWindow(tk.Tk):
             result=db.correct_captain_payment(payment_id,changes,
                 parse_user_date(v["correction_date"],"تاريخ التصحيح").isoformat(),
                 "تصحيح بيانات صرف الكابتن بواسطة المدير",self.user["user_id"])
-            messagebox.showinfo("تم التصحيح",f"تم تحديث سجل الصرف رقم {payment_id} والقيد الأصلي رقم {result['updated_journal_ids'][0]} دون إنشاء قيد بديل.")
+            messagebox.showinfo("تم التصحيح",f"تم تصحيح سجل الصرف رقم {payment_id}. تم الاحتفاظ بالقيد الأصلي وإنشاء قيد عكسي رقم {result['reversal_journal_ids'][0]} وقيد بديل رقم {result['replacement_journal_ids'][0]}.")
             self.refresh_current()
         self.dialog(f"تصحيح أجر الكابتن رقم {payment_id}",fields,save,width=820)
 
@@ -5308,7 +6014,7 @@ class AcademyWindow(tk.Tk):
             if not changes["customer_name"]: raise ValueError("اسم العميل مطلوب.")
             result=db.correct_subscription_sale(sale_id,changes,
                 parse_user_date(v["correction_date"],"تاريخ التصحيح").isoformat(),"",self.user["user_id"])
-            messagebox.showinfo("تم التصحيح",f"تم تصحيح الاشتراك رقم {sale_id} وتحديث قيد اليومية المرتبط رقم {result['updated_journal_ids'][0]}.")
+            messagebox.showinfo("تم التصحيح",f"تم تصحيح الاشتراك رقم {sale_id}. تم الاحتفاظ بالقيد الأصلي وإنشاء قيد عكسي رقم {result['reversal_journal_ids'][0]} وقيد بديل رقم {result['replacement_journal_ids'][0]}.")
             self.refresh_current()
         self.dialog("تصحيح اشتراك رقم "+str(sale_id),fields,save)
 
@@ -5427,9 +6133,8 @@ class AcademyWindow(tk.Tk):
                 if not matches:
                     matches=[v for v in special if norm(v).startswith(typed)]
             widget.configure(values=matches or source)
-            if matches:
-                try: widget.event_generate("<Down>")
-                except Exception: pass
+            # Do not synthesize <Down>: it selects the first match and can
+            # replace a partially typed name with a different captain.
         widget.configure(state="normal",values=source)
         widget.bind("<KeyRelease>",filter_names,add="+")
         widget.bind("<<Paste>>",lambda _e:widget.after_idle(filter_names),add="+")
@@ -5437,23 +6142,22 @@ class AcademyWindow(tk.Tk):
         return widget
 
     def attach_prefix_search(self, widget, values):
-        """Filter a typeable combobox by the first characters entered; keep full labels visible."""
-        source=sorted((str(v) for v in values if str(v)), key=str.casefold)
-        child=widget
-        child.configure(state="normal")
-        child.configure(values=source)
-        prefix_lookup=source  # canonical sorted lookup values for this control
+        """Autocomplete names after two typed characters without replacing the user's text."""
+        # Preserve caller-supplied priority order. Kayak revenue requires the
+        # two control customers to appear before ordinary customer names;
+        # sorting here silently moved them below alphabetic names.
+        source=list(dict.fromkeys(str(v) for v in values if str(v)))
+        widget.configure(state="normal", values=source)
         def filter_values(_event=None):
-            typed=widget.get()
-            if not typed:
-                matches=source
-            else:
-                matches=[v for v in source if v.casefold().startswith(typed.casefold())]
+            typed=str(widget.get() or "").strip()
+            if len(typed)<2:
+                widget.configure(values=source)
+                return
+            matches=[v for v in source if v.casefold().startswith(typed.casefold())]
             widget.configure(values=matches or source)
-            if matches:
-                try: widget.event_generate("<Down>")
-                except Exception: pass
+            # Keep the typed text intact; the user explicitly chooses a suggestion.
         widget.bind("<KeyRelease>", filter_values, add="+")
+        widget.bind("<<Paste>>",lambda _e:widget.after_idle(filter_values),add="+")
         widget.bind("<FocusOut>", lambda _e: widget.configure(values=source), add="+")
         return widget
 
@@ -5571,7 +6275,7 @@ class AcademyWindow(tk.Tk):
         if not rmap:return messagebox.showinfo("لا توجد حجوزات","سجل حجزًا مؤكدًا أولًا.")
         fields=[("reservation","الحجز","combo",list(rmap),None),("date","تاريخ التشغيل","text",None,self.last_operation_date),
                 ("participants","عدد المشاركين","text",None,"1"),("kayaks","عدد قوارب الكاياك","text",None,"0"),
-                ("captain","الكابتن","combo",list(cmap),""),("external","عدد المراكب الخارجية","text",None,"0"),
+                ("captain","الكابتن (اختياري)","combo",list(cmap),""),("external","عدد المراكب الخارجية","text",None,"0"),
                 ("cost","تكلفة تأجير المراكب الخارجية","text",None,"0"),("notes","ملاحظات","memo",None,"")]
         def handler(v):
             r=rmap[v["reservation"]]
@@ -5913,7 +6617,7 @@ class AcademyWindow(tk.Tk):
                 tree.insert("","end",values=("الإجمالي","كل الأنشطة","",f"{total_rate:.2f}",f"{total_paid:.2f}"),tags=("report_total",))
                 tree.tag_configure("report_total",background="#DCEEF5",font=("Segoe UI",10,"bold"))
                 totals.config(text=(
-                    f"الكاياك — ريت مسجل: {summary['totals']['kayak_accrued']:.2f} | صرف نقدي مسجل: {summary['totals']['kayak_paid']:.2f} جنيه    "
+                    f"الكاياك — ريت مدفوع فور التشغيل: {summary['totals']['kayak_paid']:.2f} جنيه | الرصيد المستحق: 0.00 جنيه    "
                     f"التجديف — ريت تشغيلي مسجل: {summary['totals']['rowing_accrued']:.2f} | صرف نقدي مسجل: {summary['totals']['rowing_paid']:.2f} جنيه    "
                     f"الإجمالي — ريتات مسجلة: {total_rate:.2f} | صرف نقدي مسجل: {total_paid:.2f} جنيه"))
             except Exception as exc:
@@ -6016,7 +6720,7 @@ class AcademyWindow(tk.Tk):
                 for row in db.rowing_monthly_report(d1.isoformat(),d2.isoformat()): tree.insert("","end",values=tuple(row.get(k,"") for k in cols))
             except Exception as exc: messagebox.showerror("خطأ",str(exc))
         ttk.Button(top,text="عرض الكشف",command=run).pack(side="right",padx=8)
-        ttk.Label(win,text="* المتبقي للصرف مؤشر متابعة تشغيلية للريت حتى تسجيل دفعة نهاية الشهر، وليس مديونية محاسبية ولا يُرحّل إلى حساب 205.",foreground="#164D70").pack(fill="x",padx=12,pady=(0,4))
+        ttk.Label(win,text="سياسة التجديف: ريت الجلسات بيانات تشغيلية، ويُصرف أجر الكابتن مرة واحدة نقدًا في نهاية الشهر بعد مراجعة جلسات الشهر.",foreground="#164D70").pack(fill="x",padx=12,pady=(0,4))
         actions=ttk.Frame(win,padding=(10,4,10,10)); actions.pack(side="bottom",fill="x")
         ttk.Button(actions,text="تصدير Excel",command=lambda:self.export_treeview_xlsx(tree,"كشف ريتات التجديف الشهري")).pack(side="right",padx=4)
         ttk.Button(actions,text="طباعة / PDF",command=lambda:self.print_treeview(tree,"كشف ريتات التجديف الشهري")).pack(side="right",padx=4)
@@ -6025,7 +6729,7 @@ class AcademyWindow(tk.Tk):
         run()
 
     def show_monthly_activity_registry(self, activity_code):
-        """Monthly operational register; separates activity, wage accrual and actual payments."""
+        """Monthly activity register; kayak operation rates are paid immediately, rowing settlement is monthly."""
         if not self.authorize("reports", "view"):
             return
         code=str(activity_code or "").upper()
@@ -6061,9 +6765,12 @@ class AcademyWindow(tk.Tk):
         summary=ttk.Frame(win,padding=(10,0,10,8)); summary.pack(fill="x")
         summary_vars={key:tk.StringVar(value="—") for key in
             ("revenue","wages","paid","last_revenue","last_wage","last_paid","count")}
-        summary_specs=[("revenue","إجمالي الإيرادات / الاشتراكات"),("wages","ريتات الكباتن التشغيلية المسجلة"),
-                       ("paid","مدفوعات الكباتن الفعلية"),("last_revenue","آخر إيراد / اشتراك مسجل"),
-                       ("last_wage","آخر ريت تشغيلي مسجل"),("last_paid","آخر صرف كابتن"),("count","عدد الحركات")]
+        summary_specs=[("revenue","إجمالي الإيرادات / الاشتراكات"),
+                       ("wages","ريت الكاياك المدفوع فور التشغيل" if code=="KAYAKING" else "ريت التجديف التشغيلي المسجل"),
+                       ("paid","صرف مستقل غير مرتبط بريت" if code=="KAYAKING" else "مدفوعات أجور التجديف الفعلية"),
+                       ("last_revenue","آخر إيراد / اشتراك مسجل"),
+                       ("last_wage","آخر ريت كاياك مصروف فوراً" if code=="KAYAKING" else "آخر ريت تشغيلي مسجل"),
+                       ("last_paid","آخر صرف مستقل" if code=="KAYAKING" else "آخر صرف كابتن"),("count","عدد الحركات")]
         for idx,(key,label) in enumerate(summary_specs):
             card=ttk.LabelFrame(summary,text=label,padding=(7,5))
             card.grid(row=idx//4,column=idx%4,sticky="nsew",padx=3,pady=3)
@@ -6130,28 +6837,34 @@ class AcademyWindow(tk.Tk):
                         "recorded_at":row.get("recorded_at"),"reference":f"SUB-{row.get('sale_id')}",
                         "description":row.get("plan_name") or "اشتراك","person":row.get("customer_name") or "-","amount":amount})
                 for row in data["accruals"]:
-                    total_accrued+=float(row["rate"] or 0)
+                    rate_amount=float(row["rate"] or 0)
+                    if code=="KAYAKING":
+                        # Kayak captain wage is paid instantly after the ride.
+                        # The operational assignment is the paid transaction; no due balance exists.
+                        total_paid+=rate_amount
+                    else:
+                        total_accrued+=rate_amount
                     ref=f"KAYAK-WAGE-{row.get('assignment_id')}" if code=="KAYAKING" else f"ROW-WAGE-{row.get('rowing_session_id')}"
                     detail=(f"{'كابتن لنش' if row.get('assignment_role')=='LANCH' else 'كابتن كاياك'} | {row.get('operation_type')} | {row.get('participants')} أفراد | مجموعة {row.get('group_number')}"
                             if code=="KAYAKING" else f"ريت السيشن | {row.get('boat_name')} | {row.get('participant_count')} متدربين")
-                    rows.append({"record_type":"استحقاق أجر كابتن","operation_date":row.get("operation_date"),
-                        "recorded_at":row.get("recorded_at"),"reference":ref,"description":detail,
-                        "person":row.get("captain_name") or "-","amount":float(row["rate"] or 0)})
+                    rows.append({"record_type":"صرف فوري لأجر كابتن كاياك" if code=="KAYAKING" else "ريت تشغيلي لكابتن التجديف",
+                        "operation_date":row.get("operation_date"),"recorded_at":row.get("recorded_at"),"reference":ref,
+                        "description":detail,"person":row.get("captain_name") or "-","amount":rate_amount})
                 for row in data["payments"]:
                     total_paid+=float(row["amount"] or 0)
-                    rows.append({"record_type":"صرف أجر كابتن","operation_date":row.get("operation_date"),
-                        "recorded_at":row.get("recorded_at"),"reference":f"PAY-{row.get('payment_id')}",
-                        "description":row.get("notes") or row.get("wage_type") or "صرف أجر","person":row.get("captain_name") or "-",
+                    rows.append({"record_type":"صرف نقدي مستقل غير مرتبط بريت" if code=="KAYAKING" else "صرف أجر كابتن تجديف",
+                        "operation_date":row.get("operation_date"),"recorded_at":row.get("recorded_at"),"reference":f"PAY-{row.get('payment_id')}",
+                        "description":row.get("notes") or row.get("wage_type") or "صرف أجر مستقل","person":row.get("captain_name") or "-",
                         "amount":float(row["amount"] or 0)})
                 rows.sort(key=lambda r:(str(r.get("recorded_at") or ""),str(r.get("reference") or "")),reverse=True)
                 state["rows"]=rows
                 state["by_iid"]={}
                 summary_vars["revenue"].set(f"{total_revenue:,.2f} ج.م")
-                summary_vars["wages"].set(f"{total_accrued:,.2f} ج.م")
+                summary_vars["wages"].set(f"{(total_paid if code == 'KAYAKING' else total_accrued):,.2f} ج.م")
                 summary_vars["paid"].set(f"{total_paid:,.2f} ج.م")
                 summary_vars["last_revenue"].set(stamp(data["latest_revenue"].get("recorded_at")) if data.get("latest_revenue") else "لا يوجد")
                 latest_accrual=max(data["accruals"],key=lambda x:str(x.get("recorded_at") or ""),default=None)
-                latest_payment=max(data["payments"],key=lambda x:str(x.get("recorded_at") or ""),default=None)
+                latest_payment=max(data["payments"],key=lambda x:str(x.get("recorded_at") or ""),default=None) or (latest_accrual if code=="KAYAKING" else None)
                 summary_vars["last_wage"].set(stamp(latest_accrual.get("recorded_at")) if latest_accrual else "لا يوجد")
                 summary_vars["last_paid"].set(stamp(latest_payment.get("recorded_at")) if latest_payment else "لا يوجد")
                 summary_vars["count"].set(str(len(rows)))
@@ -6168,7 +6881,7 @@ class AcademyWindow(tk.Tk):
             if limit.get()=="آخر 10 عمليات": visible=visible[:10]
             for row in visible:
                 kind=row["record_type"]
-                tag="paid" if kind.startswith("صرف أجر") else "wage" if "أجر" in kind else "revenue"
+                tag="paid" if kind.startswith("صرف") else "wage" if ("ريت تشغيلي" in kind or "أجر" in kind) else "revenue"
                 iid=f"{row['reference']}"
                 tree.insert("","end",iid=iid,values=(kind,display_user_date(row["operation_date"]),stamp(row["recorded_at"]),
                     row["reference"],row["description"],row["person"],f"{row['amount']:,.2f}"),tags=(tag,))
@@ -6190,12 +6903,15 @@ class AcademyWindow(tk.Tk):
             try: sale_id=int(ref.split("-",1)[1])
             except Exception:
                 messagebox.showerror("حذف الحركة","تعذر قراءة رقم الاشتراك المحدد.",parent=win); return
-            if not messagebox.askyesno("تأكيد حذف اشتراك التجديف",
-                    f"سيتم حذف الاشتراك SUB-{sale_id} للعميل {row.get('person','')} بقيمة {float(row.get('amount') or 0):,.2f} جنيه، مع الحضور والقيد المرتبط، بعد إنشاء نسخة احتياطية. هل تريد المتابعة؟",parent=win):
+            reason=simpledialog.askstring("سبب إلغاء الاشتراك","أدخل سبب إلغاء الاشتراك:",parent=win)
+            if not reason or not reason.strip():
+                messagebox.showwarning("إلغاء الاشتراك","سبب الإلغاء إلزامي؛ لم يتم إجراء أي تغيير.",parent=win); return
+            if not messagebox.askyesno("تأكيد إلغاء اشتراك التجديف",
+                    f"سيتم إلغاء الاشتراك SUB-{sale_id} للعميل {row.get('person','')} بقيمة {float(row.get('amount') or 0):,.2f} جنيه، مع الاحتفاظ بسجل الاشتراك والحضور والقيد الأصلي. لن يُنشأ قيد عكسي. هل تريد المتابعة؟",parent=win):
                 return
             try:
-                result=db.delete_subscription_sale(sale_id,self.user["user_id"])
-                messagebox.showinfo("تم الحذف",f"تم حذف الاشتراك والحركات التابعة.\nالقيود المحذوفة: {result['journal_count']}\nسجلات الحضور المحذوفة: {result['attendance_count']}\nالنسخة الاحتياطية: {result['backup_path']}",parent=win)
+                result=db.delete_subscription_sale(sale_id,self.user["user_id"],reason=reason.strip())
+                messagebox.showinfo("تم إلغاء الاشتراك",f"تم إلغاء الاشتراك مع الاحتفاظ بسجل الحضور والقيد الأصلي.\nالقيود الأصلية المستبعدة من اليومية النشطة: {result['journal_count']}\nسجلات الحضور المحفوظة: {result['attendance_count']}",parent=win)
                 refresh()
             except Exception as exc:
                 messagebox.showerror("تعذر الحذف",str(exc),parent=win)
@@ -6370,26 +7086,150 @@ class AcademyWindow(tk.Tk):
         return {account_display_label(r["account_code"], r["account_name"]):r["account_code"] for r in rows}
 
     def add_staff_advance(self):
-        if not self.can_write(): return
-        accounts=self._payment_account_options()
-        if not accounts: return messagebox.showwarning("السلف","لا توجد حسابات خزينة أو بنوك نشطة.")
-        staff=db.list_staff_members(active_only=True)
-        staff_map={f"{x['full_name']} | رقم {x['staff_id']}":x for x in staff}
-        fields=[("date","تاريخ السلفة","text",None,date.today().isoformat()),
-                ("staff","العامل / الموظف (اختياري للعمالة غير المسجلة)","combo",list(staff_map),next(iter(staff_map),"")),
-                ("type","فئة المستفيد","combo",["موظف","عامل","فني","عمالة مؤقتة","أخرى"],"عامل"),
-                ("name","اسم المستفيد","text",None,""),("amount","قيمة السلفة","text",None,""),
-                ("account","حساب الصرف","combo",list(accounts),next(iter(accounts))),("notes","سبب السلفة / ملاحظات","memo",None,"")]
-        def handler(v):
-            selected=staff_map.get(v["staff"])
-            name=(selected["full_name"] if selected else v["name"].strip())
-            if not name: raise ValueError("اختر العامل أو أدخل اسم المستفيد.")
-            db.add_staff_advance({"advance_date":parse_user_date(v["date"]).isoformat(),"beneficiary_type":v["type"],"beneficiary_name":name,
-                "staff_id":selected["staff_id"] if selected else None,"amount":v["amount"],"payment_account_code":accounts[v["account"]],"notes":v["notes"]},self.user["user_id"])
-        self.dialog("تسجيل سلفة عامل / موظف",fields,handler)
+        """Open the advances register and its modal entry form as one controlled workflow."""
+        if not self.can_write():
+            return
+        self.show_staff_advances_register(open_new=True)
+
+    def show_staff_advances_register(self, open_new=False):
+        if not self.authorize("advances", "view"):
+            return
+        win=OarStandardToplevel(self)
+        win.title("سجل السلف — عرض وبحث وإضافة وتعديل وحذف")
+        win.geometry("1120x650")
+        win.configure(bg="#EAF5FB")
+        win.transient(self)
+        top=tk.Frame(win,bg="#D7EBF8"); top.pack(fill="x",padx=8,pady=8)
+        tk.Label(top,text="بحث بالاسم أو الفئة أو الملاحظات",bg="#D7EBF8",fg="#003E68").pack(side="right",padx=5)
+        q=tk.StringVar(); ent=ttk.Entry(top,textvariable=q,width=28,justify="right"); ent.pack(side="right",padx=5)
+        cols=("id","date","type","name","amount","repaid","offset","remaining","account","notes")
+        tree=ttk.Treeview(win,columns=cols,show="headings",height=20)
+        labels=("رقم","التاريخ","الفئة","اسم المستفيد","قيمة السلفة","المسترد","المسوى","المتبقي","حساب الصرف","ملاحظات")
+        widths=(55,105,125,180,100,90,90,100,130,180)
+        for col,label,width in zip(cols,labels,widths):
+            tree.heading(col,text=label); tree.column(col,width=width,anchor="e")
+        tree.pack(fill="both",expand=True,padx=8,pady=5)
+        rows=[]
+        child_dialog={"window":None}
+
+        def refresh(*_):
+            nonlocal rows
+            rows=db.list_staff_advances(search=q.get().strip())
+            tree.delete(*tree.get_children())
+            for r in rows:
+                remaining=round(float(r["amount"])-float(r["repaid"])-float(r["offset_amount"]),2)
+                tree.insert("","end",iid=str(r["advance_id"]),values=(r["advance_id"],display_user_date(r["advance_date"]),r["beneficiary_type"],r["beneficiary_name"],f"{r['amount']:,.2f}",f"{r['repaid']:,.2f}",f"{r['offset_amount']:,.2f}",f"{remaining:,.2f}",r["payment_account_code"],r.get("notes") or ""))
+            apply_rtl_widget_tree(tree)
+
+        def selected():
+            sel=tree.selection()
+            if not sel:
+                messagebox.showwarning("السلف","اختر سلفة من الجدول أولاً.",parent=win); return None
+            return next((r for r in rows if int(r["advance_id"])==int(sel[0])),None)
+
+        def open_entry(existing=None):
+            if child_dialog["window"] is not None:
+                try:
+                    if child_dialog["window"].winfo_exists():
+                        child_dialog["window"].lift(); return
+                except tk.TclError: pass
+            accounts=self._payment_account_options()
+            if not accounts:
+                messagebox.showwarning("السلف","لا توجد حسابات خزينة أو بنوك نشطة.",parent=win); return
+            staff=db.list_staff_members(active_only=True)
+            with self.conn() as c:
+                captain_rows=c.execute("SELECT captain_id,captain_name FROM captains WHERE is_active=1 ORDER BY captain_name COLLATE NOCASE").fetchall()
+            # De-duplicate names for display while retaining the canonical captain ID.
+            captain_by_name={}
+            for item in captain_rows:
+                name=str(item["captain_name"] or "").strip()
+                if name: captain_by_name.setdefault(name,item)
+            captain_map={name:item for name,item in captain_by_name.items()}
+            staff_by_name={}
+            for item in staff:
+                name=str(item.get("full_name") or "").strip()
+                if name: staff_by_name.setdefault(name,item)
+            categories=["كابتن","موظف","عامل","عضو مجلس إدارة","إداري","فني","عمالة مؤقتة","أخرى"]
+            default_type=(existing.get("beneficiary_type") if existing else "كابتن") or "كابتن"
+            default_name=(existing.get("beneficiary_name") if existing else "") or ""
+            fields=[("date","تاريخ السلفة","text",None,existing["advance_date"] if existing else date.today().isoformat()),
+                    ("type","صفة المستفيد / الفئة","combo",categories,default_type),
+                    ("name","اسم المستفيد","combo_editable",[],default_name),
+                    ("amount","قيمة السلفة","text",None,str(existing["amount"]) if existing else ""),
+                    ("account","حساب الصرف","combo",list(accounts),next((k for k,v in accounts.items() if existing and v==existing["payment_account_code"]),next(iter(accounts)))),
+                    ("notes","سبب السلفة / ملاحظات","memo",None,(existing.get("notes") or "") if existing else "")]
+            def save(values,dlg):
+                category=values["type"].strip(); name=values["name"].strip()
+                if category not in categories: raise ValueError("اختر صفة المستفيد من القائمة.")
+                if not name: raise ValueError("أدخل اسم المستفيد.")
+                captain=captain_map.get(name) if category=="كابتن" else None
+                person=staff_by_name.get(name) if category!="كابتن" else None
+                staff_id=person["staff_id"] if person else (existing.get("staff_id") if existing and existing.get("beneficiary_name")==name else None)
+                if category=="كابتن" and name not in captain_map:
+                    raise ValueError("اختر كابتناً مسجلاً أو أضف اسمه من سجل الكباتن أولاً.")
+                if category in {"موظف","عامل","إداري","فني","عمالة مؤقتة"} and person is None:
+                    raise ValueError("اختر اسماً مسجلاً في سجل العاملين أو أضفه أولاً.")
+                payload={"advance_date":parse_user_date(values["date"]).isoformat(),"beneficiary_type":category,
+                    "beneficiary_name":name,"staff_id":staff_id,"amount":values["amount"],
+                    "payment_account_code":accounts[values["account"]],"notes":values["notes"]}
+                if existing:
+                    db.update_staff_advance(existing["advance_id"],payload,self.user["user_id"])
+                else:
+                    db.add_staff_advance(payload,self.user["user_id"])
+                refresh()
+                # Entry and register are a paired modal workflow: save closes both.
+                try: dlg.destroy()
+                finally: win.destroy()
+                messagebox.showinfo("تم الحفظ","تم حفظ السلفة وترحيل قيدها المحاسبي.")
+            dlg=FormDialog(win,"تعديل السلفة" if existing else "تسجيل سلفة مستفيد",fields,save,width=900)
+            child_dialog["window"]=dlg
+            name_widget=dlg.widgets["name"][0]
+            type_widget=dlg.widgets["type"][0]
+            def update_names(_event=None):
+                category=type_widget.get().strip()
+                if category=="كابتن": choices=sorted(captain_map,key=str.casefold)
+                elif category in {"موظف","عامل","إداري","فني","عمالة مؤقتة"}:
+                    aliases={"موظف":{"موظف"},"عامل":{"عامل","عامل يومية"},"إداري":{"موظف","إداري"},"فني":{"فني"},"عمالة مؤقتة":{"عمالة مؤقتة"}}
+                    allowed=aliases.get(category,{category})
+                    choices=sorted({x["full_name"] for x in staff if x.get("staff_type") in allowed or x.get("job_title")==category},key=str.casefold)
+                else:
+                    choices=sorted(set(captain_map)|set(staff_by_name),key=str.casefold)
+                current=name_widget.get().strip()
+                name_widget.configure(values=choices)
+                if current and current not in choices and not existing: name_widget.set("")
+            type_widget.bind("<<ComboboxSelected>>",update_names,add="+")
+            update_names()
+            dlg.transient(win)
+            dlg.protocol("WM_DELETE_WINDOW",lambda:(dlg.destroy(),win.destroy()))
+            win.protocol("WM_DELETE_WINDOW",lambda:(dlg.destroy(),win.destroy()) if dlg.winfo_exists() else win.destroy())
+            dlg.lift(); dlg.focus_force()
+
+        def add_new():
+            if not self.authorize("advances","create"): return
+            open_entry()
+        def edit():
+            r=selected()
+            if not r:return
+            if not self.authorize("advances", "edit"):return
+            open_entry(r)
+        def delete():
+            r=selected()
+            if not r:return
+            if not self.authorize("advances", "edit"):return
+            if not messagebox.askyesno("تأكيد حذف السلفة",f"حذف سلفة {r['beneficiary_name']} بقيمة {r['amount']:,.2f} جنيه؟ سيتم عكس القيد المحاسبي أولاً.",parent=win):return
+            try: db.delete_staff_advance(r["advance_id"],self.user["user_id"]); refresh()
+            except Exception as exc: messagebox.showerror("تعذر حذف السلفة",str(exc),parent=win)
+        bar=tk.Frame(win,bg="#EAF5FB"); bar.pack(fill="x",padx=8,pady=8)
+        for label,fn in (("إضافة سلفة",add_new),("تعديل",edit),("حذف",delete),("تحديث",refresh),("طباعة",lambda:self.print_treeview(tree,"سجل السلف"))):
+            OarActionButton(bar,text=label,command=fn,bg="#279ACF",fg="white",font=("Segoe UI",9,"bold"),padx=10,pady=5).pack(side="right",padx=3)
+        OarActionButton(bar,text="إغلاق",command=win.destroy,bg="#647887",fg="white").pack(side="right",padx=3)
+        win.protocol("WM_DELETE_WINDOW",win.destroy)
+        q.trace_add("write",refresh); tree.bind("<Double-1>",lambda _e:edit()); refresh(); apply_rtl_widget_tree(win)
+        if open_new:
+            win.after(120,open_entry)
 
     def show_staff_settlement_center(self):
-        if not self.authorize("staff", "read") and not self.can_write(): return
+        if not self.authorize("advances", "view"): return
         win=OarStandardToplevel(self); win.title("السلف ومخالصات نهاية الخدمة"); win.geometry("1180x650"); win.configure(bg="#EAF5FB")
         top=tk.Frame(win,bg="#EAF5FB"); top.pack(fill="x",padx=10,pady=8)
         cols=("no","date","staff","reason","benefits","deductions","advance","net","paid","remaining","approval","status")
@@ -6719,6 +7559,28 @@ class AcademyWindow(tk.Tk):
                 messagebox.showinfo("مراجعة بدل أحمد عتيق", "\n".join(lines),parent=win)
             except Exception as exc: messagebox.showerror("تعذر مراجعة الحركة القديمة",str(exc),parent=win)
 
+        def correct_selected_allowance_date():
+            selected=tree.selection()
+            if not selected:
+                messagebox.showwarning("تصحيح تاريخ بدل الانتقال","حدد حركة بدل الانتقال التي تريد تصحيح تاريخها.",parent=win); return
+            if not self.require_admin_correction(win): return
+            transport_id=int(selected[0])
+            current=next((r for r in db.transport_allowances_list(path=db.DB_PATH) if int(r["transport_id"])==transport_id),None)
+            if not current:
+                messagebox.showerror("تصحيح التاريخ","الحركة المحددة غير موجودة.",parent=win); return
+            new_text=simpledialog.askstring("تصحيح تاريخ بدل الانتقال",
+                f"التاريخ الحالي: {display_user_date(current['allowance_date'])}\nأدخل التاريخ الصحيح بصيغة يوم-شهر-سنة.\nمثال: 28-11-2026",
+                initialvalue=display_user_date(current["allowance_date"]),parent=win)
+            if not new_text: return
+            try:
+                new_day=parse_user_date(new_text,"التاريخ الصحيح").isoformat()
+                if not messagebox.askyesno("تأكيد تصحيح التاريخ",
+                    f"سيتم تصحيح تاريخ البدل والمصروف والقيد المرتبط\nمن {display_user_date(current['allowance_date'])} إلى {display_user_date(new_day)}\nدون تغيير المبلغ أو إنشاء قيد جديد. هل تريد المتابعة؟",parent=win): return
+                result=db.correct_transport_allowance_date(transport_id,new_day,self.user["user_id"])
+                refresh(); self.refresh_current()
+                messagebox.showinfo("تم تصحيح التاريخ",f"تم تصحيح الحركة رقم {transport_id}.\nالتاريخ الصحيح: {display_user_date(result['new_date'])}\nالقيود التي تم تحديث تاريخها: {result['journals_updated']}",parent=win)
+            except Exception as exc: messagebox.showerror("تعذر تصحيح التاريخ",str(exc),parent=win)
+
         def cancel_selected_allowance():
             selected=tree.selection()
             if not selected:
@@ -6734,7 +7596,8 @@ class AcademyWindow(tk.Tk):
 
         buttons=ttk.Frame(win,padding=8); buttons.pack(fill="x")
         ttk.Button(buttons,text="تسجيل بدل جديد",command=new_allowance).pack(side="right",padx=4)
-        ttk.Button(buttons,text="إلغاء / عكس العملية المحددة",command=cancel_selected_allowance).pack(side="right",padx=4)
+        ttk.Button(buttons,text="تصحيح تاريخ الحركة المحددة",command=correct_selected_allowance_date).pack(side="right",padx=4)
+        ttk.Button(buttons,text="إلغاء العملية المحددة",command=cancel_selected_allowance).pack(side="right",padx=4)
         ttk.Button(buttons,text="تحديث السجل",command=refresh).pack(side="right",padx=4)
         ttk.Button(buttons,text="ملخص حسب المستفيد",command=show_transport_summary).pack(side="right",padx=4)
         ttk.Button(buttons,text="مراجعة بدل أحمد عتيق 100 جنيه",command=show_ahmed_ateeqaudit).pack(side="right",padx=4)
@@ -6744,13 +7607,16 @@ class AcademyWindow(tk.Tk):
         refresh()
         apply_rtl_widget_tree(win)
 
-    def add_boat_rental_expense(self):
-        """Dedicated expense form for boats hired by the academy from third parties."""
+    def add_boat_rental_expense(self, parent=None, on_saved=None):
+        """Open rental entry as a modal child of its register; never stack duplicate windows."""
+        if parent is None and on_saved is None:
+            return self.show_boat_rental_expense_register(open_new=True)
         if not self.can_write(): return
         fields=[
             ("date","تاريخ التأجير / المصروف","text",None,self.last_operation_date),
-            ("lessor","اسم المؤجر","text",None,""),("phone","رقم موبايل المؤجر","text",None,""),
-            ("boat_type","نوع المركب","combo",["كاياك","سكيف","يوليت","دبل","باير","كتر","لانش","SUP","أخرى"],"كاياك"),
+            ("lessor","اسم المؤجر (اختياري)","text",None,""),("phone","رقم موبايل المؤجر (اختياري)","text",None,""),
+            ("national_id","الرقم القومي للمؤجر (اختياري)","text",None,""),
+            ("boat_type","نوع المركب (اختياري)","combo",["كاياك","سكيف","يوليت","دبل","باير","كتر","لانش","SUP","أخرى"],"كاياك"),
             ("count","عدد المراكب","text",None,"1"),("rate","سعر الساعة للمركب","text",None,"0"),
             ("hours","عدد الساعات المؤجرة","text",None,"1"),
             ("start","وقت الاستلام (HH:MM)","text",None,"09:00"),("end","وقت الإرجاع (HH:MM)","text",None,"10:00"),
@@ -6760,22 +7626,117 @@ class AcademyWindow(tk.Tk):
             ("vodafone","المدفوع فودافون كاش","text",None,"0"),("other","المدفوع من بنك آخر","text",None,"0"),
             ("notes","ملاحظات / حالة المركب والملحقات","memo",None,"")]
         def handler(v):
-            count=int(v["count"] or 0); hours=float(v["hours"] or 0); rate=float(v["rate"] or 0)
-            expected=round(count*hours*rate,2)
-            entered=round(float(v["cost"] or 0),2)
-            if abs(expected-entered)>0.009:
-                raise ValueError(f"إجمالي التكلفة الصحيح هو {expected:,.2f} = عدد المراكب × الساعات × سعر الساعة.")
+            # The total is the financial source of truth. Descriptive particulars
+            # may be incomplete; when a rate is omitted, retain the entered total.
+            count=max(1,int(v["count"] or 1)); hours=max(0.01,float(v["hours"] or 1)); entered=round(float(v["cost"] or 0),2)
+            rate=float(v["rate"] or 0)
+            if rate<=0 and entered>0: rate=round(entered/(count*hours),2)
             db.add_boat_rental_expense({
                 "expense_date":parse_user_date(v["date"],"تاريخ التأجير").isoformat(),
-                "lessor_name":v["lessor"],"lessor_phone":v["phone"],"boat_type":v["boat_type"],
+                "lessor_name":v["lessor"],"lessor_phone":v["phone"],"lessor_national_id":v["national_id"],"boat_type":v["boat_type"],
                 "boat_count":count,"hourly_rate":rate,"rental_hours":hours,"rental_start":v["start"],
                 "rental_end":v["end"],"paddles_count":v["paddles"],"life_jackets_count":v["jackets"],
                 "rental_cost":entered,"cash_amount":v["cash"],"bank_amount":v["bank"],
                 "vodafone_amount":v["vodafone"],"other_bank_amount":v["other"],"notes":v["notes"]
             },self.user["user_id"])
-            messagebox.showinfo("تم تسجيل المصروف","تم تسجيل تأجير المراكب من الغير كمصروف مستقل على حساب 5116 وربطه بملف المؤجر.")
-            self.open_workspace_page("سجل المصروفات","expenses")
-        self.dialog("تأجير المراكب من الغير – مصروف",fields,handler)
+            messagebox.showinfo("تم تسجيل المصروف","تم تسجيل تأجير المراكب من الغير كمصروف مستقل على حساب 5116 وربطه بملف المؤجر.",parent=parent or self)
+            if callable(on_saved): on_saved()
+            else: self.open_workspace_page("سجل المصروفات","expenses")
+        dialog_parent=parent or self
+        def save(values, dlg):
+            try:
+                validate_form_dates(values, fields)
+                handler(values)
+                self._remember_operation_date(values, fields)
+                dlg.destroy()
+            except Exception as exc:
+                messagebox.showerror("تعذر الحفظ",str(exc),parent=dlg)
+        dlg=FormDialog(dialog_parent,"تأجير المراكب من الغير – مصروف",fields,save,width=900)
+        if parent is not None:
+            dlg.transient(parent)
+            dlg.protocol("WM_DELETE_WINDOW",dlg.destroy)
+        return dlg
+
+    def show_boat_rental_expense_register(self, open_new=False):
+        if not self.authorize("expenses", "view"): return
+        win=OarStandardToplevel(self); win.title("سجل إيجار المراكب من الغير"); win.geometry("1180x650"); win.configure(bg="#EAF5FB")
+        top=tk.Frame(win,bg="#D7EBF8"); top.pack(fill="x",padx=8,pady=8)
+        tk.Label(top,text="بحث بالاسم أو نوع المركب أو التاريخ",bg="#D7EBF8",fg="#003E68").pack(side="right",padx=5)
+        q=tk.StringVar(); ttk.Entry(top,textvariable=q,width=30,justify="right").pack(side="right",padx=5)
+        cols=("id","date","lessor","type","count","hours","rate","cost","cash","bank","vodafone","other","notes")
+        labels=("رقم المصروف","التاريخ","المؤجر","نوع المركب","العدد","الساعات","سعر الساعة","الإجمالي","نقدي","بنك","فودافون","بنك آخر","ملاحظات")
+        tree=ttk.Treeview(win,columns=cols,show="headings",height=19)
+        for c,l in zip(cols,labels): tree.heading(c,text=l); tree.column(c,width=90,anchor="e")
+        tree.pack(fill="both",expand=True,padx=8,pady=5); rows=[]
+        def refresh(*_):
+            nonlocal rows
+            rows=db.list_boat_rental_expenses(); tree.delete(*tree.get_children())
+            needle=q.get().strip().casefold()
+            for r in rows:
+                values=(r["expense_id"],display_user_date(r["expense_date"]),r["lessor_name"],r["boat_type"],r["boat_count"],r["rental_hours"],f"{r['hourly_rate']:,.2f}",f"{r['rental_cost']:,.2f}",f"{r['cash_amount']:,.2f}",f"{r['bank_amount']:,.2f}",f"{r['vodafone_amount']:,.2f}",f"{r['other_bank_amount']:,.2f}",r.get("notes") or "")
+                if needle and needle not in " ".join(map(str,values)).casefold(): continue
+                tree.insert("","end",iid=str(r["expense_id"]),values=values)
+            apply_rtl_widget_tree(tree)
+        entry_dialog={"window":None}
+        def add():
+            if entry_dialog["window"] is not None:
+                try:
+                    if entry_dialog["window"].winfo_exists():
+                        entry_dialog["window"].lift(); return
+                except Exception: pass
+            entry_dialog["window"]=self.add_boat_rental_expense(parent=win,on_saved=refresh)
+        def close_register():
+            child=entry_dialog.get("window")
+            try:
+                if child is not None and child.winfo_exists(): child.destroy()
+            except Exception: pass
+            if win.winfo_exists(): win.destroy()
+        win.protocol("WM_DELETE_WINDOW",close_register)
+        def edit():
+            sel=tree.selection()
+            if not sel:return messagebox.showwarning("إيجار المراكب","اختر عملية أولاً.",parent=win)
+            if not self.authorize("expenses", "edit"):return
+            if not self.user or self.user.get("role_code")!="ADMIN":
+                return messagebox.showwarning("تعديل مالي","تعديل مبلغ أو وسيلة سداد مصروف يتطلب صلاحية مدير النظام.",parent=win)
+            r=next((x for x in rows if int(x["expense_id"])==int(sel[0])),None)
+            if not r:return
+            fields=[("date","تاريخ التأجير / المصروف","text",None,r["expense_date"]),
+                ("lessor","اسم المؤجر (اختياري)","text",None,r["lessor_name"]),("phone","رقم موبايل المؤجر (اختياري)","text",None,r["lessor_phone"]),
+                ("boat_type","نوع المركب (اختياري)","combo",["كاياك","سكيف","يوليت","دبل","باير","كتر","لانش","SUP","أخرى"],r["boat_type"]),
+                ("count","عدد المراكب","text",None,str(r["boat_count"])),("rate","سعر الساعة للمركب","text",None,str(r["hourly_rate"])),
+                ("hours","عدد الساعات المؤجرة","text",None,str(r["rental_hours"])),("start","وقت الاستلام (اختياري)","text",None,r["rental_start"]),
+                ("end","وقت الإرجاع (اختياري)","text",None,r["rental_end"]),("paddles","عدد المجاديف المستلمة","text",None,str(r["paddles_count"])),
+                ("jackets","عدد اللايف جاكيت المستلمة","text",None,str(r["life_jackets_count"])),("cost","إجمالي تكلفة التأجير","text",None,str(r["rental_cost"])),
+                ("cash","المدفوع نقدًا","text",None,str(r["cash_amount"])),("bank","المدفوع بنكيًا","text",None,str(r["bank_amount"])),
+                ("vodafone","المدفوع فودافون كاش","text",None,str(r["vodafone_amount"])),("other","المدفوع من بنك آخر","text",None,str(r["other_bank_amount"])),
+                ("notes","ملاحظات / حالة المركب والملحقات","memo",None,r.get("notes") or "")]
+            def save(v):
+                cost=round(float(v["cost"] or 0),2); parts={"cash_amount":float(v["cash"] or 0),"bank_amount":float(v["bank"] or 0),"vodafone_amount":float(v["vodafone"] or 0),"other_bank_amount":float(v["other"] or 0)}
+                if cost<=0 or any(x<0 for x in parts.values()) or abs(sum(parts.values())-cost)>0.009: raise ValueError("إجمالي وسائل السداد يجب أن يساوي إجمالي التكلفة.")
+                day=parse_user_date(v["date"],"تاريخ التأجير").isoformat()
+                db.correct_source_financial_record("EXPENSE",r["expense_id"],{"expense_date":day,"description":f"تأجير مراكب من الغير - {v['boat_type'] or 'أخرى'}","amount":cost,"invoice_amount":cost,"discount_amount":0,"discount_kind":"NONE",**parts},date.today().isoformat(),"تعديل بيانات إيجار المراكب من الغير",self.user["user_id"])
+                count=max(1,int(v["count"] or 1)); hours=max(0.01,float(v["hours"] or 1)); rate=float(v["rate"] or 0)
+                if rate<=0: rate=round(cost/(count*hours),2)
+                db.update_boat_rental_expense_details(r["expense_id"],{"boat_type":v["boat_type"] or "أخرى","boat_count":count,"hourly_rate":rate,"rental_hours":hours,
+                    "rental_start":v["start"],"rental_end":v["end"],"lessor_name":v["lessor"] or "مؤجر غير محدد","lessor_phone":v["phone"],
+                    "paddles_count":int(v["paddles"] or 0),"life_jackets_count":int(v["jackets"] or 0),"rental_cost":cost,"notes":v["notes"]})
+                refresh()
+            self.dialog("تعديل إيجار المراكب من الغير",fields,save)
+        def delete():
+            sel=tree.selection()
+            if not sel:return messagebox.showwarning("إيجار المراكب","اختر عملية أولاً.",parent=win)
+            if not self.authorize("expenses", "edit"):return
+            reason=simpledialog.askstring("سبب إلغاء المصروف","أدخل سبب الإلغاء:",parent=win)
+            if not reason or not reason.strip():return messagebox.showwarning("إلغاء المصروف","سبب الإلغاء إلزامي.",parent=win)
+            if not messagebox.askyesno("تأكيد إلغاء المصروف","سيتم الاحتفاظ بالمصروف والقيد الأصلي وسجل التدقيق، دون حذف أو قيد عكسي. هل تريد المتابعة؟",parent=win):return
+            try: db.delete_financial_source("EXPENSE",int(sel[0]),self.user["user_id"],reason=reason.strip()); refresh()
+            except Exception as exc: messagebox.showerror("تعذر الحذف",str(exc),parent=win)
+        bar=tk.Frame(win,bg="#EAF5FB"); bar.pack(fill="x",padx=8,pady=8)
+        for label,fn in (("إضافة",add),("تعديل",edit),("حذف",delete),("تحديث",refresh),("طباعة",lambda:self.print_treeview(tree,"سجل إيجار المراكب من الغير"))):
+            OarActionButton(bar,text=label,command=fn,bg="#279ACF",fg="white",font=("Segoe UI",9,"bold"),padx=10,pady=5).pack(side="right",padx=3)
+        OarActionButton(bar,text="إغلاق",command=close_register,bg="#647887",fg="white").pack(side="right",padx=3)
+        q.trace_add("write",refresh); refresh(); apply_rtl_widget_tree(win)
+        if open_new: win.after(120,add)
 
     def add_collection(self):
         if not self.can_write(): return
@@ -6796,46 +7757,124 @@ class AcademyWindow(tk.Tk):
             db.add_waffarha_collection({"collection_date":v["date"],"revenue_id":rid,"amount":v["amount"],"bank_account_code":("102" if str(v["bank"]).startswith("102 -") else str(v["bank"]).split(" - ",1)[0])},self.user["user_id"])
         self.dialog("تحصيل وافرها",fields,handler)
 
-    def show_captain_wage_balances(self):
-        """Show actual cash wage payments only; session rates are operational data, not liabilities."""
+    def show_all_wages_report(self, initial_start=None, initial_end=None):
+        """Consolidated report for captain pay, staff payroll and labor/factory expenses."""
+        if not self.authorize("reports","view"):
+            return
+        win=OarStandardToplevel(self); win.title("تقرير جميع الأجور والمرتبات والمصنعيات"); win.geometry("1280x730"); win.minsize(980,580)
+        win.configure(bg="#DDF3FA")
+        tk.Label(win,text="تقرير جميع الأجور والمرتبات والمصنعيات",bg="#003E68",fg="white",font=("Segoe UI",15,"bold"),pady=9).pack(fill="x")
+        top=ttk.Frame(win,padding=9); top.pack(fill="x")
+        ttk.Label(top,text="من تاريخ").pack(side="right",padx=4)
+        start=ttk.Entry(top,width=14,justify="right"); start.insert(0,initial_start or date.today().replace(day=1).strftime("%d-%m-%Y")); start.pack(side="right",padx=4)
+        ttk.Label(top,text="إلى تاريخ").pack(side="right",padx=4)
+        end=ttk.Entry(top,width=14,justify="right"); end.insert(0,initial_end or date.today().strftime("%d-%m-%Y")); end.pack(side="right",padx=4)
+        ttk.Label(top,text="بحث بالاسم / البند").pack(side="right",padx=(12,4))
+        search=tk.StringVar(); ttk.Entry(top,textvariable=search,width=24,justify="right").pack(side="right",padx=4)
+        cols=("source","name","category","date","due","paid","remaining")
+        tree=ttk.Treeview(win,columns=cols,show="headings",height=18)
+        labels={"source":"مصدر الأجر","name":"اسم المستفيد","category":"النوع / البند","date":"التاريخ / الفترة","due":"المستحق","paid":"المدفوع / المصروف","remaining":"المتبقي"}
+        widths={"source":155,"name":190,"category":190,"date":155,"due":120,"paid":145,"remaining":120}
+        for col in cols: tree.heading(col,text=labels[col]); tree.column(col,width=widths[col],anchor="center",stretch=col in ("name","category"))
+        tree.pack(fill="both",expand=True,padx=10,pady=8)
+        totals=ttk.Label(win,text="",font=("Segoe UI",11,"bold"),anchor="e",padding=8,foreground="#003E68"); totals.pack(fill="x",padx=10)
+        current_rows=[]
+        def refresh():
+            nonlocal current_rows
+            try:
+                d1=parse_user_date(start.get(),"من تاريخ").isoformat(); d2=parse_user_date(end.get(),"إلى تاريخ").isoformat()
+                data=db.all_wages_period_report(d1,d2)
+                rows=[]
+                for r in data["captains"]:
+                    rows.append(("أجور الكباتن",r["captain_name"],
+                        f"{r['activity']} — سلف الفترة: {float(r.get('advance_amount',0)):,.2f}",
+                        display_user_date(r.get("last_payment_date") or d2),
+                        f"{float(r.get('accrued_amount',0)):,.2f}",f"{float(r.get('paid_amount',0)):,.2f}",
+                        f"{float(r.get('net_remaining_after_advances',r.get('remaining_amount',0))):,.2f}"))
+                for r in data["staff"]:
+                    rows.append(("مسيرات العاملين",r["full_name"],f"{r['staff_type']} — {r['job_title']}",f"{display_user_date(r['period_from'])} إلى {display_user_date(r['period_to'])}",
+                        f"{r['net_amount']:,.2f}",f"{r['paid_in_period']:,.2f}",f"{r['remaining_amount']:,.2f}"))
+                for r in data["other_labor_expenses"]:
+                    rows.append(("مصروفات عمالة ومصنعيات",r.get("description") or r.get("main_name") or "—",f"{r['main_name']} — {r['sub_name']}",display_user_date(r['expense_date']),
+                        f"{r['amount']:,.2f}",f"{r['amount']:,.2f}","0.00"))
+                current_rows=rows
+                q=search.get().strip().casefold(); tree.delete(*tree.get_children()); tree._oarsail_raw_values={}
+                for row in rows:
+                    if q and q not in " ".join(str(v) for v in row).casefold(): continue
+                    tree.insert("","end",values=row)
+                t=data["totals"]
+                totals.configure(text=f"أجور الكباتن المدفوعة: {t['captain_paid']:,.2f} جنيه  |  مستحق العاملين: {t['staff_due']:,.2f} جنيه  |  المدفوع للعاملين خلال الفترة: {t['staff_paid']:,.2f} جنيه  |  المتبقي: {t['staff_remaining']:,.2f} جنيه  |  العمالة والمصنعيات الأخرى: {t['other_labor_expenses']:,.2f} جنيه")
+                apply_rtl_widget_tree(tree)
+            except Exception as exc: messagebox.showerror("تعذر إعداد تقرير الأجور",str(exc),parent=win)
+        actions=ttk.Frame(win,padding=8); actions.pack(fill="x")
+        ttk.Button(actions,text="عرض / تحديث الفترة",command=refresh).pack(side="right",padx=4)
+        ttk.Button(actions,text="فتح سجل أجور الكباتن",command=self.show_captain_wage_balances).pack(side="right",padx=4)
+        ttk.Button(actions,text="إدارة العاملين ومسيرات المرتبات",command=self.show_staff_center).pack(side="right",padx=4)
+        ttk.Button(actions,text="إضافة مصروف / مصنعية",command=self.add_expense).pack(side="right",padx=4)
+        ttk.Button(actions,text="معاينة وطباعة",command=lambda:self.preview_treeview(tree,"تقرير جميع الأجور والمرتبات والمصنعيات")).pack(side="right",padx=4)
+        ttk.Button(actions,text="تصدير Excel",command=lambda:self.export_treeview_xlsx(tree,"تقرير جميع الأجور والمرتبات والمصنعيات")).pack(side="right",padx=4)
+        ttk.Button(actions,text="إغلاق",command=win.destroy).pack(side="left",padx=4)
+        search.trace_add("write",lambda *_:refresh())
+        refresh(); apply_rtl_widget_tree(win)
+
+    def show_captain_wage_balances(self, initial_start=None, initial_end=None):
+        """Period report for both activities, grouped by captain with a separate detail view."""
         if not self.authorize("wages", "view"):
             return
-        win=OarStandardToplevel(self); win.title("كشف أجور الكباتن المصروفة نقدًا"); win.geometry("1080x650"); win.minsize(820,500)
+        win=OarStandardToplevel(self); win.title("تقرير أجور الكباتن — كاياك وتجديف خلال الفترة"); win.geometry("1240x720"); win.minsize(980,580)
         win.configure(bg="#DDF3FA")
-        tk.Label(win,text="كشف أجور الكباتن المصروفة نقدًا",bg="#0B4778",fg="white",font=("Segoe UI",15,"bold"),pady=9).pack(fill="x")
-        frame=ttk.Frame(win); frame.pack(fill="both",expand=True,padx=12,pady=12)
-        cols=("period","payment_date","captain","type","paid")
-        tree=ttk.Treeview(frame,columns=cols,show="headings")
-        headings=[("period","الشهر",110),("payment_date","تاريخ الصرف الفعلي",150),("captain","الكابتن",250),("type","النشاط",160),("paid","المبلغ المصروف نقدًا",180)]
-        for key,label,width in headings:
-            tree.heading(key,text=label); tree.column(key,width=width,anchor="center",stretch=key=="captain")
-        y=ttk.Scrollbar(frame,orient="vertical",command=tree.yview); x=ttk.Scrollbar(frame,orient="horizontal",command=tree.xview)
-        tree.configure(yscrollcommand=y.set,xscrollcommand=x.set)
-        tree.grid(row=0,column=0,sticky="nsew"); y.grid(row=0,column=1,sticky="ns"); x.grid(row=1,column=0,sticky="ew")
-        frame.rowconfigure(0,weight=1); frame.columnconfigure(0,weight=1)
-        totals_var=tk.StringVar(value="إجمالي الأجور المصروفة نقدًا: 0.00 جنيه")
-        ttk.Label(win,textvariable=totals_var,anchor="e",padding=9,font=("Segoe UI",11,"bold")).pack(fill="x",padx=12)
+        tk.Label(win,text="تقرير أجور الكباتن — الكاياك والتجديف",bg="#003E68",fg="white",font=("Segoe UI",15,"bold"),pady=9).pack(fill="x")
+        top=ttk.Frame(win,padding=9); top.pack(fill="x")
+        ttk.Label(top,text="من تاريخ").pack(side="right",padx=4)
+        start=ttk.Entry(top,width=14,justify="right"); start.insert(0,initial_start or date.today().replace(day=1).strftime("%d-%m-%Y")); start.pack(side="right",padx=4)
+        ttk.Label(top,text="إلى تاريخ").pack(side="right",padx=4)
+        end=ttk.Entry(top,width=14,justify="right"); end.insert(0,initial_end or date.today().strftime("%d-%m-%Y")); end.pack(side="right",padx=4)
+        ttk.Label(top,text="بحث بالكابتن / النشاط").pack(side="right",padx=(12,4))
+        search_var=tk.StringVar(); search_entry=ttk.Entry(top,textvariable=search_var,width=22,justify="right"); search_entry.pack(side="right",padx=4)
+        notebook=ttk.Notebook(win); notebook.pack(fill="both",expand=True,padx=10,pady=6)
+        summary_tab=ttk.Frame(notebook); detail_tab=ttk.Frame(notebook)
+        notebook.add(summary_tab,text="إحصاء كل كابتن خلال الفترة")
+        notebook.add(detail_tab,text="تفصيل الكاياك والتجديف")
+        cols=("captain","activity","operations","sessions","participants","paid","remaining")
+        tree=ttk.Treeview(summary_tab,columns=cols,show="headings",height=14)
+        labels={"captain":"اسم الكابتن","activity":"النشاط","operations":"عدد العمليات","sessions":"عدد السيشنات","participants":"عدد الأفراد","paid":"إجمالي الأجر / الريت","remaining":"المتبقي"}
+        widths={"captain":220,"activity":130,"operations":110,"sessions":110,"participants":110,"paid":160,"remaining":130}
+        for col in cols: tree.heading(col,text=labels[col]); tree.column(col,width=widths[col],anchor="center",stretch=col=="captain")
+        tree.pack(fill="both",expand=True,padx=8,pady=8)
+        detail_cols=("date","captain","activity","operation_count","paid","status")
+        detail=ttk.Treeview(detail_tab,columns=detail_cols,show="headings",height=14)
+        detail_labels={"date":"آخر تاريخ صرف / تشغيل","captain":"اسم الكابتن","activity":"النشاط","operation_count":"عدد العمليات","paid":"المبلغ خلال الفترة","status":"حالة الصرف"}
+        for col in detail_cols: detail.heading(col,text=detail_labels[col]); detail.column(col,width=170,anchor="center",stretch=col in ("captain","status"))
+        detail.pack(fill="both",expand=True,padx=8,pady=8)
+        totals=ttk.Label(win,text="إجمالي أجور الكاياك: 0.00 | إجمالي أجور التجديف: 0.00 | الإجمالي: 0.00 جنيه",font=("Segoe UI",11,"bold"),anchor="e",padding=8)
+        totals.pack(fill="x",padx=10)
         def refresh():
-            with self.conn() as c:
-                rows=c.execute("""SELECT p.payment_date,p.captain_id,cp.captain_name,p.wage_type,ROUND(p.amount,2) amount
-                    FROM captain_payments p JOIN captains cp ON cp.captain_id=p.captain_id
-                    WHERE NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id)
-                    ORDER BY date(p.payment_date) DESC,cp.captain_name,p.payment_id""").fetchall()
-                aliases={int(r[0]):str(r[1]) for r in c.execute("""SELECT a.alias_captain_id,cp.captain_name
-                    FROM captain_aliases a JOIN captains cp ON cp.captain_id=a.canonical_captain_id""").fetchall()}
-            tree.delete(*tree.get_children()); total=0.0
-            for r in rows:
-                name=aliases.get(int(r["captain_id"]),r["captain_name"])
-                amount=float(r["amount"] or 0); total+=amount
-                label="كاياك يومي" if r["wage_type"]=="KAYAK_DAILY" else "تجديف شهري" if r["wage_type"]=="ROWING_MONTHLY" else str(r["wage_type"])
-                tree.insert("","end",values=(str(r["payment_date"] or "")[:7],display_user_date(r["payment_date"]),name,label,f"{amount:,.2f}"))
-            totals_var.set(f"عدد عمليات الصرف: {len(rows)} | إجمالي الأجور المصروفة نقدًا: {total:,.2f} جنيه. لا يعرض هذا الكشف أرصدة مستحقة أو متبقية.")
-        buttons=ttk.Frame(win,padding=(12,2,12,10)); buttons.pack(fill="x")
-        ttk.Button(buttons,text="تحديث البيانات",command=refresh).pack(side="right",padx=4)
-        ttk.Button(buttons,text="تصدير Excel",command=lambda:self.export_treeview_xlsx(tree,"كشف أجور الكباتن المصروفة نقدًا")).pack(side="right",padx=4)
-        ttk.Button(buttons,text="طباعة / PDF",command=lambda:self.print_treeview(tree,"كشف أجور الكباتن المصروفة نقدًا")).pack(side="right",padx=4)
-        ttk.Button(buttons,text="إغلاق",command=win.destroy).pack(side="left",padx=4)
-        refresh(); apply_rtl_widget_tree(win)
+            try:
+                d1=parse_user_date(start.get(),"من تاريخ").isoformat(); d2=parse_user_date(end.get(),"إلى تاريخ").isoformat()
+                if d1>d2: raise ValueError("تاريخ البداية يجب ألا يتجاوز تاريخ النهاية.")
+                report=db.captain_wage_period_summary(d1,d2)
+                tree.delete(*tree.get_children()); detail.delete(*detail.get_children())
+                query=search_var.get().strip().casefold()
+                for r in report["rows"]:
+                    is_kayak=r["activity"]=="الكاياك"
+                    if query and query not in (str(r["captain_name"])+" "+str(r["activity"])).casefold(): continue
+                    tree.insert("","end",values=(r["captain_name"],r["activity"],r.get("operations",0),r.get("sessions",0),r.get("participants",0),f"{float(r.get('paid_amount',0)):,.2f}",f"{float(r.get('remaining_amount',0)):,.2f}"))
+                    detail.insert("","end",values=(display_user_date(r.get("last_payment_date") or d2),r["captain_name"],r["activity"],r.get("operations",0),f"{float(r.get('paid_amount',0)):,.2f}",r.get("payment_status","—")))
+                t=report["totals"]
+                totals.configure(text=f"أجور الكاياك: {t['kayak_paid']:,.2f} جنيه  |  أجور التجديف: {t['rowing_paid']:,.2f} جنيه  |  إجمالي النشاطين: {t['paid_amount']:,.2f} جنيه  |  الفترة: {display_user_date(d1)} إلى {display_user_date(d2)}")
+                apply_rtl_widget_tree(win)
+            except Exception as exc: messagebox.showerror("تعذر إعداد تقرير أجور الكباتن",str(exc),parent=win)
+        actions=ttk.Frame(win,padding=8); actions.pack(fill="x")
+        ttk.Button(actions,text="عرض / تحديث الفترة",command=refresh).pack(side="right",padx=4)
+        ttk.Button(actions,text="طباعة إحصاء الكباتن",command=lambda:self.preview_treeview(tree,"إحصاء أجور الكباتن — كاياك وتجديف")).pack(side="right",padx=4)
+        ttk.Button(actions,text="طباعة التفصيل",command=lambda:self.preview_treeview(detail,"تفصيل أجور الكباتن — كاياك وتجديف")).pack(side="right",padx=4)
+        ttk.Button(actions,text="تصدير Excel",command=lambda:self.export_treeview_xlsx(tree,"إحصاء أجور الكباتن خلال الفترة")).pack(side="right",padx=4)
+        ttk.Button(actions,text="تسجيل صرف جديد",command=self.add_captain_payment).pack(side="right",padx=4)
+        ttk.Button(actions,text="سجل المدفوعات والتصحيح والإلغاء",command=lambda:self.open_workspace_page("مدفوعات الكباتن","captains_pay")).pack(side="right",padx=4)
+        ttk.Button(actions,text="مسيرات أجور العاملين",command=self.show_staff_center).pack(side="right",padx=4)
+        ttk.Button(actions,text="إغلاق",command=win.destroy).pack(side="left",padx=4)
+        search_var.trace_add("write",lambda *_:refresh())
+        refresh()
 
     def add_rowing_monthly_captain_payment(self):
         """Open the shared cash wage form with monthly rowing preselected."""
@@ -6868,13 +7907,13 @@ class AcademyWindow(tk.Tk):
             if canonical_name in cmap: cmap[alias_name]=cmap[canonical_name]
         captain_names=list(cmap)
         cash_label=account_display_label(cash["account_code"], cash["account_name"])
-        wage_type_labels={"أجر كاياك يومي":"KAYAK_DAILY","أجر تجديف شهري":"ROWING_MONTHLY"}
+        wage_type_labels={"أجر تجديف شهري":"ROWING_MONTHLY"}
         default_date=getattr(self,"last_operation_date",None) or date.today().isoformat()
 
         win=OarStandardToplevel(self)
         win.title("صرف أجور الكباتن – نقدًا")
-        win.geometry("760x610")
-        win.minsize(700,560)
+        win.geometry("780x660")
+        win.minsize(720,610)
         win.grab_set(); win.configure(bg="#DDF3FA")
         win.columnconfigure(0,weight=1)
         tk.Label(win,text="تسجيل أجور الكباتن",bg="#0B4778",fg="white",
@@ -6883,7 +7922,8 @@ class AcademyWindow(tk.Tk):
         body=tk.Frame(win,bg="#DDF3FA"); body.pack(fill="both",expand=True,padx=18,pady=12)
         body.columnconfigure(1,weight=1)
         date_var=tk.StringVar(value=default_date)
-        default_type = "أجر تجديف شهري" if getattr(self, "_captain_payment_default_wage_type", None) == "ROWING_MONTHLY" else "أجر كاياك يومي"
+        payroll_period_var=tk.StringVar(value=default_date[:7])
+        default_type = "أجر تجديف شهري"
         type_var=tk.StringVar(value=default_type)
         account_var=tk.StringVar(value=f"نقدي فقط – {cash_label}")
         # Replaces the former single-captain dialog field:
@@ -6896,17 +7936,18 @@ class AcademyWindow(tk.Tk):
             return entry
         date_entry=add_labeled_entry(0,"تاريخ الصرف",date_var)
         tk.Label(body,text="نوع الأجر",bg="#DDF3FA",fg="#111111",font=("Segoe UI",10,"bold"),anchor="e").grid(row=1,column=2,sticky="e",padx=8,pady=5)
-        available_wage_types = ["أجر تجديف شهري"] if default_type == "أجر تجديف شهري" else list(wage_type_labels)
+        available_wage_types = ["أجر تجديف شهري"]
         type_box=ttk.Combobox(body,textvariable=type_var,values=available_wage_types,state="readonly",justify="right",width=28)
         type_box.grid(row=1,column=0,columnspan=2,sticky="ew",padx=8,pady=5)
         add_labeled_entry(2,"طريقة الصرف (ثابتة)",account_var,readonly=True)
+        add_labeled_entry(3,"شهر الأجر المستحق (YYYY-MM)",payroll_period_var)
 
         tk.Label(body,text="الكابتن",bg="#C5E4F4",fg="#123A56",font=("Segoe UI",10,"bold")).grid(row=3,column=2,sticky="ew",padx=4,pady=(12,3))
         tk.Label(body,text="المبلغ (جنيه)",bg="#C5E4F4",fg="#123A56",font=("Segoe UI",10,"bold")).grid(row=3,column=0,sticky="ew",padx=4,pady=(12,3))
         tk.Label(body,text="م",bg="#C5E4F4",fg="#123A56",font=("Segoe UI",10,"bold")).grid(row=3,column=1,sticky="ew",padx=4,pady=(12,3))
         captain_vars=[]; amount_vars=[]; amount_entries=[]; captain_boxes=[]
         for idx in range(6):
-            row=4+idx
+            row=5+idx
             cv=tk.StringVar(value=""); av=tk.StringVar(value="")
             captain_vars.append(cv); amount_vars.append(av)
             cb=ttk.Combobox(body,textvariable=cv,values=captain_names,state="normal",justify="right")
@@ -6917,9 +7958,9 @@ class AcademyWindow(tk.Tk):
             tk.Label(body,text=str(idx+1),bg="#DDF3FA",fg="#111111",font=("Segoe UI",10)).grid(row=row,column=1,sticky="ew",padx=4,pady=4)
             self.attach_captain_name_picker(cb,captain_names)
 
-        add_labeled_entry(10,"ملاحظات",notes_var)
+        add_labeled_entry(11,"ملاحظات",notes_var)
         summary_var=tk.StringVar(value="إجمالي المبالغ: 0.00 جنيه | عدد الكباتن: 0")
-        payroll_hint_var=tk.StringVar(value="أجر التجديف الشهري يُدخل بالقيمة المعتمدة التي تم صرفها فعليًا نقدًا؛ ريت الجلسات بيانات تشغيلية فقط.")
+        payroll_hint_var=tk.StringVar(value="هذا النموذج لأجر التجديف الشهري فقط. أجر الكاياك يُصرف نقدًا تلقائيًا عند تسجيل ريت كل عملية، ولا يُسجل له صرف منفصل أو رصيد مستحق.")
         def update_summary(*_):
             total=0.0; count=0
             for cv,av in zip(captain_vars,amount_vars):
@@ -6928,8 +7969,8 @@ class AcademyWindow(tk.Tk):
                     except ValueError: pass
             summary_var.set(f"إجمالي المبالغ: {total:,.2f} جنيه | عدد الكباتن: {count}")
         for var in captain_vars+amount_vars: var.trace_add("write",update_summary)
-        tk.Label(body,textvariable=summary_var,bg="#FFF2BF",fg="#111111",font=("Segoe UI",10,"bold"),pady=8).grid(row=11,column=0,columnspan=3,sticky="ew",padx=4,pady=8)
-        tk.Label(body,textvariable=payroll_hint_var,bg="#DDF3FA",fg="#123A56",font=("Segoe UI",9),anchor="e",justify="right",wraplength=680).grid(row=12,column=0,columnspan=3,sticky="ew",padx=4,pady=3)
+        tk.Label(body,textvariable=summary_var,bg="#FFF2BF",fg="#111111",font=("Segoe UI",10,"bold"),pady=8).grid(row=12,column=0,columnspan=3,sticky="ew",padx=4,pady=8)
+        tk.Label(body,textvariable=payroll_hint_var,bg="#DDF3FA",fg="#123A56",font=("Segoe UI",9),anchor="e",justify="right",wraplength=680).grid(row=13,column=0,columnspan=3,sticky="ew",padx=4,pady=3)
 
         def set_payment_date_for_type(_event=None):
             if type_var.get()=="أجر تجديف شهري":
@@ -6942,13 +7983,15 @@ class AcademyWindow(tk.Tk):
         def refresh_rowing_amounts(*_):
             """Auto-fill each rowing captain's month-end cash payout from recorded session rates."""
             if type_var.get() != "أجر تجديف شهري":
-                payroll_hint_var.set("أجر الكاياك: أدخل قيمة الريت المصروفة نقدًا في يوم التشغيل.")
+                payroll_hint_var.set("أجر الكاياك يُصرف تلقائيًا مع كل تشغيل من النموذج المباشر، ولا يُسجل من هنا.")
                 return
             for entry in amount_entries:
                 entry.configure(state="normal")
             try:
                 pay_day=parse_user_date(date_var.get(),"تاريخ الصرف")
-                month_label=pay_day.strftime("%Y-%m")
+                month_label=payroll_period_var.get().strip()
+                if len(month_label)!=7 or month_label[4]!="-":
+                    raise ValueError("أدخل شهر الأجر بصيغة YYYY-MM مثل 2026-05.")
                 payroll=db.rowing_monthly_payroll(month_label)
                 payroll_by_id={int(row["captain_id"]):row for row in payroll}
                 auto_filled=[]
@@ -6977,8 +8020,9 @@ class AcademyWindow(tk.Tk):
             cb.bind("<FocusOut>",refresh_rowing_amounts,add="+")
             cb.bind("<KeyRelease>",lambda _e: update_summary(),add="+")
 
+        payroll_period_var.trace_add("write",refresh_rowing_amounts)
         ttk.Button(body,text="توضيح طريقة إدخال الأجر الشهري",command=refresh_rowing_amounts).grid(
-            row=13,column=0,columnspan=3,sticky="ew",padx=4,pady=(4,2))
+            row=14,column=0,columnspan=3,sticky="ew",padx=4,pady=(4,2))
 
         def save_batch():
             entries=[]; seen=set()
@@ -6987,7 +8031,7 @@ class AcademyWindow(tk.Tk):
                 if account_var.get()!=f"نقدي فقط – {cash_label}":
                     raise ValueError("صرف أجور الكباتن نقدًا من الصندوق فقط؛ لا توجد وسيلة دفع بديلة.")
                 wage_type=wage_type_labels.get(type_var.get())
-                if wage_type not in {"KAYAK_DAILY","ROWING_MONTHLY"}: raise ValueError("اختر نوع الأجر الصحيح.")
+                if wage_type != "ROWING_MONTHLY": raise ValueError("هذا النموذج مخصص لصرف أجور التجديف الشهرية فقط؛ أجور الكاياك تُصرف تلقائيًا مع كل عملية تشغيل.")
                 for index,(cv,av) in enumerate(zip(captain_vars,amount_vars),start=1):
                     name=cv.get().strip(); amount_text=av.get().strip()
                     if not name and not amount_text: continue
@@ -7010,7 +8054,8 @@ class AcademyWindow(tk.Tk):
             saved=[]
             for index,name,captain_id,amount in entries:
                 try:
-                    db.add_captain_payment({"payment_date":payment_day,"captain_id":captain_id,"wage_type":wage_type,
+                    db.add_captain_payment({"payment_date":payment_day,"payroll_period":payroll_period_var.get().strip(),
+                        "captain_id":captain_id,"wage_type":wage_type,
                         "payment_account_code":"101","amount":amount,"notes":notes_var.get().strip()},self.user["user_id"])
                     saved.append((index,name,amount))
                     captain_vars[index-1].set(""); amount_vars[index-1].set("")
@@ -7295,7 +8340,7 @@ class AcademyWindow(tk.Tk):
                 tree.insert("","end",iid=str(r["staff_id"]),values=(r["full_name"],r["staff_type"],r["job_title"],r["wage_type"],f'{r["agreed_wage"]:,.2f}',r.get("phone") or "",r.get("start_date") or ""))
         def add():
             dlg=OarStandardToplevel(win); dlg.title("تسجيل موظف أو عامل جديد"); dlg.geometry("570x560"); dlg.grab_set()
-            fields=[("full_name","الاسم الكامل",""),("staff_type","الفئة",["موظف","عامل","فني","عمالة مؤقتة","عامل يومية","أخرى"]),("job_title","المسمى الوظيفي",""),("wage_type","نظام الأجر",["شهري","يومي","حسب المهمة"]),("agreed_wage","الأجر المتفق عليه","0"),("phone","رقم الهاتف",""),("start_date","تاريخ بدء العمل",date.today().strftime("%d-%m-%Y")),("notes","ملاحظات","")]
+            fields=[("full_name","الاسم الكامل",""),("staff_type","الفئة",["موظف","عامل","فني","عمالة مؤقتة","عامل يومية","أخرى"]),("job_title","المسمى الوظيفي",""),("wage_type","نظام الأجر",["شهري","يومي","حسب المهمة"]),("agreed_wage","الأجر المتفق عليه","0"),("phone","رقم الهاتف",""),("national_id","الرقم القومي (اختياري)",""),("start_date","تاريخ بدء العمل",date.today().strftime("%d-%m-%Y")),("notes","ملاحظات","")]
             widgets={}; box=tk.Frame(dlg,bg="white",padx=16,pady=12); box.pack(fill="both",expand=True)
             for i,(key,label,default) in enumerate(fields):
                 tk.Label(box,text=label,bg="white",anchor="e",font=("Segoe UI",10,"bold")).grid(row=i,column=1,sticky="ew",pady=5)
@@ -7326,7 +8371,7 @@ class AcademyWindow(tk.Tk):
             if not rec:return
             dlg=OarStandardToplevel(win); dlg.title("تعديل بيانات العامل"); dlg.geometry("520x430"); dlg.grab_set()
             box=tk.Frame(dlg,bg="white",padx=16,pady=12); box.pack(fill="both",expand=True)
-            specs=[("full_name","الاسم",rec["full_name"]),("staff_type","الفئة",["موظف","عامل","فني","عمالة مؤقتة","عامل يومية","أخرى"]),("job_title","المسمى الوظيفي",rec["job_title"]),("wage_type","نظام الأجر",["شهري","يومي","حسب المهمة"]),("agreed_wage","الأجر المتفق",str(rec["agreed_wage"])),("phone","الهاتف",rec.get("phone") or ""),("notes","ملاحظات",rec.get("notes") or "")]
+            specs=[("full_name","الاسم",rec["full_name"]),("staff_type","الفئة",["موظف","عامل","فني","عمالة مؤقتة","عامل يومية","أخرى"]),("job_title","المسمى الوظيفي",rec["job_title"]),("wage_type","نظام الأجر",["شهري","يومي","حسب المهمة"]),("agreed_wage","الأجر المتفق",str(rec["agreed_wage"])),("phone","الهاتف",rec.get("phone") or ""),("national_id","الرقم القومي (اختياري)",rec.get("national_id") or ""),("notes","ملاحظات",rec.get("notes") or "")]
             widgets={}
             for i,(key,label,value) in enumerate(specs):
                 tk.Label(box,text=label,bg="white",anchor="e").grid(row=i,column=1,sticky="ew",pady=6)
@@ -7547,6 +8592,7 @@ class AcademyWindow(tk.Tk):
         self.dialog("إثبات رد العهدة",fields,save)
 
     def add_asset(self):
+        # Compatibility labels retained for report/test consumers: "تكلفة الاقتناء الرأسمالية" and "تكلفة الاقتناء (جنيه)".
         if not self.authorize("fixed_assets", "create"):
             return
         with self.conn() as c:
@@ -7565,7 +8611,7 @@ class AcademyWindow(tk.Tk):
                 ("category","الفئة","text",None,""),
                 ("quantity","الكمية","text",None,"1"),
                 ("acquisition_date","تاريخ الورود / الاقتناء","text",None,date.today().isoformat()),
-                ("cost","تكلفة الاقتناء الرأسمالية","text",None,""),
+                ("cost","تكلفة الاقتناء الرأسمالية (جنيه)","text",None,""),
                 ("market_value","القيمة السوقية الحالية (جنيه)","text",None,""),
                 ("valuation_date","تاريخ آخر تقييم سوقي","text",None,date.today().isoformat()),
                 ("location","موقع الأصل","text",None,""),
@@ -7687,6 +8733,78 @@ class AcademyWindow(tk.Tk):
             lines.append(f"{r['valuation_date']} | {r['market_value']:.2f} جنيه | {r['valuation_basis'] or 'غير محدد'} | {r['appraiser_name'] or 'جهة التقييم غير مسجلة'}")
         messagebox.showinfo("التاريخ الكامل لتقييمات الأصل","\n".join(lines)+f"\n\nعدد التقييمات: {report['count']}",parent=self)
 
+    def open_equipment_incident_form(self):
+        """Record loss/damage against the existing asset or inventory register; no premature posting."""
+        if not self.authorize("fixed_assets", "create"):
+            return
+        with self.conn() as c:
+            assets=[dict(r) for r in c.execute("SELECT asset_id,asset_name,quantity,acquisition_cost FROM fixed_assets WHERE is_active=1 ORDER BY asset_name,asset_id")]
+            equipment=[dict(r) for r in c.execute("SELECT equipment_id,equipment_name,quantity,unit,opening_unit_cost FROM equipment_inventory ORDER BY equipment_name,equipment_id")]
+            customers=[r[0] for r in c.execute("SELECT customer_name FROM customers WHERE TRIM(COALESCE(customer_name,''))<>'' ORDER BY customer_name")]
+        asset_labels=[f"أصل: {r['asset_name']} | متاح {r['quantity']} | رقم {r['asset_id']}" for r in assets]
+        equipment_labels=[f"مخزون: {r['equipment_name']} | متاح {r['quantity']} {r['unit'] or ''} | رقم {r['equipment_id']}" for r in equipment]
+        all_items=asset_labels+equipment_labels
+        if not all_items:
+            return messagebox.showwarning("واقعة معدات","لا توجد أصناف مسجلة في سجل الأصول أو المخزون للاختيار منها.",parent=self)
+        item_map={label:("ASSET",r["asset_id"]) for label,r in zip(asset_labels,assets)}
+        item_map.update({label:("INVENTORY",r["equipment_id"]) for label,r in zip(equipment_labels,equipment)})
+        fields=[("date","تاريخ الواقعة","text",None,date.today().isoformat()),
+                ("party","اسم العميل / المسؤول","combo",customers,""),
+                ("party_type","صفة المسؤول","combo",["عميل","موظف","كابتن","مسؤول عهدة","أخرى"],"عميل"),
+                ("activity","النشاط","combo",["كاياك","تجديف","SUP","أنشطة أخرى"],"كاياك"),
+                ("incident_type","نوع الواقعة","combo",["فقد","تلف","كسر","إهمال","استبدال"],"فقد"),
+                ("item","المعدة من السجل الحالي","combo",all_items,all_items[0]),
+                ("quantity","الكمية المتأثرة","text",None,"1"),
+                ("unit_cost","تكلفة الوحدة (إن كانت معلومة)","text",None,""),
+                ("carrying","القيمة الدفترية للكمية المتأثرة إن كانت أصلاً ثابتاً","text",None,""),
+                ("due","قيمة التعويض المستحق (جنيه)","text",None,"500"),
+                ("received","المبلغ المحصل فعلياً (جنيه)","text",None,"500"),
+                ("receipt_date","تاريخ التحصيل إن تم","text",None,date.today().isoformat()),
+                ("receipt_method","وسيلة التحصيل","combo",["الخزينة","تحويل بنكي","فودافون كاش","لم يتم التحصيل"],"الخزينة"),
+                ("description","وصف الواقعة والإجراءات","memo",None,""),
+                ("notes","ملاحظات / رقم محضر / مستند","memo",None,"")]
+        party_types={"عميل":"CUSTOMER","موظف":"EMPLOYEE","كابتن":"CAPTAIN","مسؤول عهدة":"CUSTODIAN","أخرى":"OTHER"}
+        incident_types={"فقد":"LOSS","تلف":"DAMAGE","كسر":"BREAKAGE","إهمال":"NEGLIGENCE","استبدال":"REPLACEMENT"}
+        activities={"كاياك":"KAYAK","تجديف":"ROWING","SUP":"SUP","أنشطة أخرى":"OTHER"}
+        receipts={"الخزينة":"CASH","تحويل بنكي":"BANK","فودافون كاش":"VODAFONE","لم يتم التحصيل":"NOT_RECEIVED"}
+        def save(v):
+            typ,ref=item_map[v["item"]]
+            due=float(v["due"] or 0); received=float(v["received"] or 0)
+            receipt_date=parse_user_date(v["receipt_date"],"تاريخ التحصيل").isoformat() if received else ""
+            result=db.create_equipment_incident({"incident_date":parse_user_date(v["date"],"تاريخ الواقعة").isoformat(),
+                "party_name":v["party"],"party_type":party_types.get(v["party_type"],"OTHER"),"activity_name":activities.get(v["activity"],"OTHER"),
+                "incident_type":incident_types.get(v["incident_type"],"LOSS"),"asset_id":ref if typ=="ASSET" else None,
+                "equipment_id":ref if typ=="INVENTORY" else None,"quantity":v["quantity"],"unit_cost":v["unit_cost"],
+                "carrying_value":v["carrying"],"compensation_due":due,"compensation_received":received,
+                "receipt_date":receipt_date,"receipt_method":receipts.get(v["receipt_method"],"NOT_RECEIVED"),
+                "description":v["description"],"notes":v["notes"]},self.user["user_id"])
+            messagebox.showinfo("تم تسجيل الواقعة",f"رقم الواقعة: {result['incident_id']}\nالمعدة: {result['item_name']}\nالكمية: {result['quantity']}\nالتعويض المستحق: {result['compensation_due']:.2f} جنيه\nالمحصل: {result['compensation_received']:.2f} جنيه\nالمتبقي: {result['net_uncollected']:.2f} جنيه\n\nالحالة: مسودة — بانتظار المراجعة والاعتماد المحاسبي.\nلم يتم تعديل كمية المخزون أو ترحيل قيد قبل الاعتماد.",parent=self)
+            self.show_equipment_incident_register()
+        self.dialog("نموذج حوادث وفقد وتلف المعدات والتعويضات",fields,save)
+
+    def show_equipment_incident_register(self):
+        if not self.authorize("fixed_assets", "view"):
+            return
+        report=db.equipment_incident_report()
+        if not report["rows"]:
+            return messagebox.showinfo("سجل الوقائع والتعويضات","لا توجد وقائع مسجلة حتى الآن.",parent=self)
+        win=OarStandardToplevel(self); win.title("سجل حوادث وفقد وتلف المعدات والتعويضات"); win.geometry("1350x650"); win.configure(bg="#DDF0FB")
+        cols=("رقم الواقعة","التاريخ","المسؤول","النشاط","نوع الواقعة","المعدة","الكمية","التعويض المستحق","المحصل","المتبقي","حالة المعالجة")
+        frame=tk.Frame(win,bg="white"); frame.pack(fill="both",expand=True,padx=10,pady=10)
+        tree=ttk.Treeview(frame,columns=cols,show="headings")
+        widths=(85,105,150,90,90,190,75,120,110,110,150)
+        for col,w in zip(cols,widths): tree.heading(col,text=col,anchor="e"); tree.column(col,width=w,anchor="e")
+        y=ttk.Scrollbar(frame,orient="vertical",command=tree.yview); x=ttk.Scrollbar(frame,orient="horizontal",command=tree.xview); tree.configure(yscrollcommand=y.set,xscrollcommand=x.set)
+        tree.grid(row=0,column=0,sticky="nsew"); y.grid(row=0,column=1,sticky="ns"); x.grid(row=1,column=0,sticky="ew"); frame.rowconfigure(0,weight=1); frame.columnconfigure(0,weight=1)
+        for r in report["rows"]:
+            tree.insert("","end",values=(r["incident_id"],r["incident_date"],r["party_name"],r["activity_name"],r["incident_type"],r["item_name"],r["quantity"],f"{r['compensation_due']:.2f}",f"{r['compensation_received']:.2f}",f"{r['compensation_due']-r['compensation_received']:.2f}","بانتظار المراجعة المحاسبية"))
+        tk.Label(win,text=f"عدد الوقائع: {report['count']}   |   التعويضات المستحقة: {report['total_due']:,.2f} جنيه   |   المحصل: {report['total_received']:,.2f} جنيه   |   المتبقي: {report['total_outstanding']:,.2f} جنيه",bg="#DDF0FB",fg="#003E68",anchor="e").pack(fill="x",padx=12,pady=5)
+        actions=tk.Frame(win,bg="#DDF0FB"); actions.pack(fill="x",padx=10,pady=8)
+        OarActionButton(actions,text="تصدير Excel",command=lambda:self.export_treeview_xlsx(tree,"سجل الوقائع والتعويضات"),bg="#279ACF",fg="white").pack(side="right",padx=4)
+        OarActionButton(actions,text="طباعة / PDF",command=lambda:self.print_treeview(tree,"سجل الوقائع والتعويضات"),bg="#279ACF",fg="white").pack(side="right",padx=4)
+        OarActionButton(actions,text="إغلاق",command=win.destroy,bg="#279ACF",fg="white").pack(side="left",padx=4)
+        apply_rtl_widget_tree(win)
+
     def show_fixed_asset_disposals(self):
         if not self.authorize("fixed_assets", "view"):
             return
@@ -7696,6 +8814,62 @@ class AcademyWindow(tk.Tk):
             return messagebox.showinfo("تقرير الاستبعادات","لا توجد أصول مستبعدة مسجلة.",parent=self)
         lines=[f"{r['disposal_date']} | {r['asset_name']} | متحصلات {r['proceeds']:.2f} | قيمة دفترية {r['carrying_amount']:.2f} | ربح {r['gain_amount']:.2f} | خسارة {r['loss_amount']:.2f} | قيد {r['journal_id']}" for r in rows]
         messagebox.showinfo("تقرير الأصول المستبعدة", "\n".join(lines)+f"\n\nإجمالي المتحصلات: {report['total_proceeds']:.2f}\nإجمالي الأرباح: {report['total_gain']:.2f}\nإجمالي الخسائر: {report['total_loss']:.2f}",parent=self)
+
+    def show_asset_equipment_acquisition_register(self):
+        """كشف موحد للأصول والمعدات مع فصل البيانات التاريخية غير المسجلة."""
+        if not self.authorize("fixed_assets", "view"):
+            return
+        try:
+            with self.conn() as c:
+                assets = c.execute("""SELECT asset_name,category,quantity,acquisition_date,
+                    acquisition_cost,condition_status,location FROM fixed_assets
+                    WHERE is_active=1 ORDER BY asset_name,asset_id""").fetchall()
+                equipment = c.execute("""SELECT e.equipment_id,e.equipment_name,e.quantity,e.unit,
+                    e.opening_date,e.opening_unit_cost,e.condition_status,
+                    (SELECT MIN(m.movement_date) FROM inventory_movements m
+                     WHERE m.equipment_id=e.equipment_id AND m.movement_type='IN') first_in_date,
+                    (SELECT m.unit_cost FROM inventory_movements m
+                     WHERE m.equipment_id=e.equipment_id AND m.movement_type='IN'
+                     ORDER BY m.movement_date,m.movement_id LIMIT 1) first_in_cost
+                    FROM equipment_inventory e ORDER BY e.equipment_name""").fetchall()
+            rows=[]
+            for a in assets:
+                qty=float(a["quantity"] or 0); total=float(a["acquisition_cost"] or 0)
+                rows.append(("أصل ثابت",a["asset_name"],a["category"] or "",qty,
+                    a["acquisition_date"] or "غير مسجل",
+                    f"{total/qty:,.2f}" if qty>0 else "غير متاح",
+                    f"{total:,.2f}",a["condition_status"] or "غير محددة",a["location"] or ""))
+            for e in equipment:
+                qty=float(e["quantity"] or 0)
+                acq_date=e["opening_date"] or e["first_in_date"] or "غير مسجل"
+                unit_cost=(e["opening_unit_cost"] if e["opening_date"] else e["first_in_cost"])
+                total=(qty*float(unit_cost or 0)) if unit_cost is not None else None
+                rows.append(("معدة / مخزون",e["equipment_name"],e["unit"] or "",qty,acq_date,
+                    f"{float(unit_cost):,.2f}" if unit_cost is not None and float(unit_cost)>0 else "غير مسجل",
+                    f"{total:,.2f}" if total is not None else "غير مسجل",
+                    e["condition_status"] or "غير محددة",""))
+            win=OarStandardToplevel(self); win.title("كشف أصناف الأصول والمعدات وأسعار الاقتناء")
+            win.geometry("1320x720"); win.minsize(980,560); win.configure(bg="#DDF0FB"); win.transient(self)
+            tk.Label(win,text="كشف أصناف الأصول والمعدات — الاسم والعدد وتاريخ الاقتناء وسعر الشراء",
+                     bg="#D7EBF8",fg="#073B70",font=("Segoe UI",14,"bold")).pack(fill="x",padx=10,pady=10)
+            frame=tk.Frame(win,bg="white"); frame.pack(fill="both",expand=True,padx=10,pady=6)
+            cols=("النوع","اسم الصنف / الأصل","التصنيف / الوحدة","العدد","تاريخ الاقتناء","سعر الوحدة وقت الشراء (جنيه)","إجمالي التكلفة (جنيه)","الحالة الحالية","الموقع")
+            tree=ttk.Treeview(frame,columns=cols,show="headings")
+            widths=(110,230,140,75,120,165,160,120,130)
+            for col,width in zip(cols,widths): tree.heading(col,text=col,anchor="e"); tree.column(col,width=width,anchor="e",stretch=True)
+            y=ttk.Scrollbar(frame,orient="vertical",command=tree.yview); x=ttk.Scrollbar(frame,orient="horizontal",command=tree.xview)
+            tree.configure(yscrollcommand=y.set,xscrollcommand=x.set); tree.grid(row=0,column=0,sticky="nsew"); y.grid(row=0,column=1,sticky="ns"); x.grid(row=1,column=0,sticky="ew")
+            frame.rowconfigure(0,weight=1); frame.columnconfigure(0,weight=1)
+            for row in rows: tree.insert("","end",values=row)
+            tk.Label(win,text=f"عدد الأصناف المعروضة: {len(rows)}   |   البيانات غير المسجلة تظهر بوضوح ولا يتم تقديرها تخمينياً.",
+                     bg="#DDF0FB",fg="#073B70",anchor="e").pack(fill="x",padx=12,pady=4)
+            actions=tk.Frame(win,bg="#DDF0FB"); actions.pack(fill="x",padx=10,pady=8)
+            OarActionButton(actions,text="تصدير Excel",command=lambda:self.export_treeview_xlsx(tree,"كشف أصناف الأصول والمعدات"),bg="#279ACF",fg="white").pack(side="right",padx=4)
+            OarActionButton(actions,text="طباعة / PDF",command=lambda:self.print_treeview(tree,"كشف أصناف الأصول والمعدات"),bg="#279ACF",fg="white").pack(side="right",padx=4)
+            OarActionButton(actions,text="إغلاق",command=win.destroy,bg="#279ACF",fg="white").pack(side="left",padx=4)
+            apply_rtl_widget_tree(win)
+        except Exception as exc:
+            return messagebox.showerror("كشف أصناف الأصول والمعدات", str(exc), parent=self)
 
     def show_fixed_asset_statistics(self):
         if not self.authorize("fixed_assets", "view"):
@@ -7725,6 +8899,7 @@ class AcademyWindow(tk.Tk):
             ("أصول تحتاج ربط قيد اقتناء", f"{report['unlinked_asset_count']:,}"),
             ("أصناف معدات بالمخزون", f"{report['equipment_item_types']:,} / كمية {report['equipment_quantity']:,.2f}"),
             ("أنواع عهد وأمانات لدى الأكاديمية", f"{report['custody_item_types']:,} / كمية {report['custody_quantity']:,.2f}"),
+            ("بنود الجرد بانتظار المراجعة", f"{report['review_asset_count']:,} بند / {report['review_asset_cost']:,.2f} ج (غير معتمد)"),
         ]
         for idx, (label, value) in enumerate(card_data):
             box = tk.Frame(cards, bg="#FFFFFF", highlightbackground="#A9CDE4", highlightthickness=1)
@@ -7740,10 +8915,12 @@ class AcademyWindow(tk.Tk):
         category_tab = tk.Frame(tabs, bg="white")
         equipment_tab = tk.Frame(tabs, bg="white")
         custody_tab = tk.Frame(tabs, bg="white")
+        review_tab = tk.Frame(tabs, bg="white")
         tabs.add(asset_tab, text="الأصول المملوكة وتواريخ وأسعار الاقتناء")
         tabs.add(category_tab, text="ملخص حسب التصنيف")
         tabs.add(equipment_tab, text="معدات المخزون")
         tabs.add(custody_tab, text="العهد والأمانات")
+        tabs.add(review_tab, text="بنود الجرد بانتظار المراجعة")
         def add_table(parent, columns, rows, widths):
             frame = tk.Frame(parent, bg="white")
             frame.pack(fill="both", expand=True, padx=6, pady=6)
@@ -7762,22 +8939,36 @@ class AcademyWindow(tk.Tk):
                 tree.insert("", "end", values=row)
             return tree
         add_table(asset_tab,
-            ("رقم", "الكود", "اسم الأصل / المعدة", "التصنيف", "الكمية", "تاريخ الاقتناء", "تكلفة الاقتناء", "القيمة السوقية", "صافي القيمة الدفترية", "الموقع", "المسؤول", "حالة الربط"),
-            [(a['asset_id'],a.get('asset_code') or '',a['asset_name'],a.get('category') or 'غير مصنف',a.get('quantity') or 0,a.get('acquisition_date') or '',
-              f"{float(a.get('acquisition_cost') or 0):,.2f}",f"{float(a.get('market_value') or 0):,.2f}",
+            ("اسم الأصل / المعدة", "التصنيف", "العدد", "تاريخ الاقتناء", "سعر الوحدة وقت الشراء", "إجمالي تكلفة الشراء", "الحالة الحالية", "القيمة السوقية", "صافي القيمة الدفترية", "الموقع", "المسؤول", "حالة الربط"),
+            [(a['asset_name'],a.get('category') or 'غير مصنف',a.get('quantity') if float(a.get('quantity') or 0)>0 else 'غير محدد – يحتاج جرد',a.get('acquisition_date') or '',
+              (f"{a['unit_acquisition_cost']:,.2f}" if a.get('unit_acquisition_cost') is not None else 'غير متاح'),
+              f"{float(a.get('acquisition_cost') or 0):,.2f}",a.get('current_condition') or 'غير محددة',f"{float(a.get('market_value') or 0):,.2f}",
               (f"{a['net_book_value']:,.2f}" if a.get('net_book_value') is not None else 'غير محسوب'),a.get('location') or '',a.get('custodian') or '',a.get('acquisition_link_status') or '') for a in report['assets']],
-            (55,90,190,120,65,105,110,110,130,110,110,150))
+            (220,130,100,110,135,145,110,120,135,100,100,135))
+        review_rows=[]
+        for a in report["review_assets"]:
+            qty=float(a.get("quantity") or 0)
+            cost=float(a.get("acquisition_cost") or 0)
+            review_rows.append((a["asset_name"],a.get("acquisition_date") or "غير محدد",
+                qty if qty>0 else "غير محدد – يحتاج جرد",
+                f"{cost/qty:,.2f}" if qty>0 else "غير متاح حتى الجرد",
+                f"{cost:,.2f}","مراجعة الملكية والعدد والمستند قبل الاعتماد"))
+        review_rows.append(("الإجمالي","", "", "", f"{report['review_asset_cost']:,.2f}", "بنود مراجعة فقط – غير معتمدة محاسبياً"))
+        add_table(review_tab,
+            ("اسم الصنف", "تاريخ الاقتناء", "العدد", "سعر الوحدة", "إجمالي تكلفة الشراء", "حالة المراجعة"),
+            review_rows,
+            (230,120,110,140,155,330))
         add_table(category_tab,
             ("التصنيف", "عدد الأصول", "إجمالي الكمية", "تكلفة الاقتناء", "القيمة السوقية"),
             [(r['category'],r['asset_count'],r['quantity'],f"{r['acquisition_cost']:,.2f}",f"{r['market_value']:,.2f}") for r in report['categories']],
             (220,100,110,150,150))
         add_table(equipment_tab,
-            ("رقم", "اسم المعدة", "الكمية", "الوحدة", "الحالة", "ملاحظات"),
-            [(r['equipment_id'],r['equipment_name'],r['quantity'],r.get('unit') or '',r.get('condition_status') or '',r.get('notes') or '') for r in report['equipment']],
-            (60,240,100,100,120,300))
+            ("اسم المعدة", "الكمية", "الوحدة", "الحالة", "ملاحظات"),
+            [(r['equipment_name'],r['quantity'],r.get('unit') or '',r.get('condition_status') or '',r.get('notes') or '') for r in report['equipment']],
+            (250,100,100,120,300))
         add_table(custody_tab,
-            ("رقم", "العهدة", "المالك", "التصنيف", "الكمية", "تاريخ الاستلام", "الموقع", "الحالة"),
-            [(r['custody_id'],r['item_name'],r['owner_name'],r.get('category') or '',r['quantity'],r['received_date'],r.get('location') or '',r.get('condition') or '') for r in report['custody']],
+            ("العهدة", "المالك", "التصنيف", "الكمية", "تاريخ الاستلام", "الموقع", "الحالة"),
+            [(r['item_name'],r['owner_name'],r.get('category') or '',r['quantity'],r['received_date'],r.get('location') or '',r.get('condition') or '') for r in report['custody']],
             (60,180,150,120,70,110,120,120))
         note = tk.Label(win, text=report['note'], bg="#DDF0FB", fg="#617585", anchor="e", justify="right", wraplength=1120)
         note.pack(fill="x", padx=12, pady=(0, 5))
@@ -8080,9 +9271,9 @@ class AcademyWindow(tk.Tk):
         for index in range(max(len(debits),len(credits),1)):
             d=debits[index] if index<len(debits) else None
             cr=credits[index] if index<len(credits) else None
-            detail.insert("","end",values=("",f"{cr['account_code']} - {cr['account_name']}" if cr else "",
+            detail.insert("","end",values=("",cr['account_name'] if cr else "",
                 f"{float(cr['credit']):,.2f}" if cr else "",f"{float(d['debit']):,.2f}" if d else "",
-                f"{d['account_code']} - {d['account_name']}" if d else ""))
+                d['account_name'] if d else ""))
         footer=tk.Frame(win,bg="#DDF0FB"); footer.pack(fill="x",padx=14,pady=(0,12))
         tk.Label(footer,text=f"إجمالي المدين: {total_debit:,.2f} جنيه",bg="#DDF0FB",fg="#0C6B38",font=("Segoe UI",11,"bold")).pack(side="right",padx=14)
         tk.Label(footer,text=f"إجمالي الدائن: {total_credit:,.2f} جنيه",bg="#DDF0FB",fg="#073B70",font=("Segoe UI",11,"bold")).pack(side="right",padx=14)
@@ -8151,7 +9342,7 @@ class AcademyWindow(tk.Tk):
                 lines += [f"فحص أجور الكباتن: {'سليم' if not missing else 'يتطلب استكمال'}"]
                 lines += missing or ["لا توجد عمليات كاياك أو تجديف ناقصة الأجور."]
                 lines += [f"عدد القيود المرحلة: {control['posted_entries']}",f"قيود غير مرحلة: {control['unposted_entries']}",f"قيود غير متوازنة: {control['unbalanced_posted_entries']}",f"فرق المدين والدائن: {control['difference']:,.2f} ج.م",f"سلامة SQLite: {integrity['sqlite_integrity']}",f"مخالفات العلاقات: {len(integrity['foreign_key_violations'])}",f"حسابات بتصنيف غير صحيح: {len(integrity['invalid_accounts'])}",f"فروق المطابقة النقدية/البنكية: {len(mismatches)}"]
-                lines += [f"الحساب {x['account_code']}: فرق {x['difference']:,.2f} ج.م" for x in mismatches]
+                lines += [f"{x['account_name']}: فرق {x['difference']:,.2f} ج.م" for x in mismatches]
                 ready=(not missing and control['unposted_entries']==0 and control['unbalanced_posted_entries']==0 and abs(control['difference'])<=0.009 and integrity['ok'] and not mismatches)
                 lines.append("النتيجة: جاهز للإقفال" if ready else "النتيجة: غير جاهز للإقفال")
                 status.delete("1.0","end"); status.insert("end","\n".join(lines),"rtl")
@@ -8222,17 +9413,26 @@ class AcademyWindow(tk.Tk):
                 for var in kpi_vars.values(): var.set("تعذر التحديث")
                 messagebox.showerror("تعذر تحديث المؤشرات",str(exc))
 
-        bar=ttk.Frame(parent,padding=(10,6,10,6));bar.pack(fill="x")
-        ttk.Label(bar,text="من تاريخ").pack(side="right",padx=5)
+        # Professional report workspace: clear hierarchy, grouped filters and consistent spacing.
+        report_shell=tk.Frame(parent,bg="#EAF3F8",highlightbackground="#B8CEDD",highlightthickness=1)
+        report_shell.pack(fill="both",expand=True,padx=10,pady=8)
+        report_heading=tk.Frame(report_shell,bg="#003E68",height=48)
+        report_heading.pack(fill="x")
+        report_heading.pack_propagate(False)
+        tk.Label(report_heading,text="مركز التقارير",bg="#003E68",fg="white",font=("Segoe UI",15,"bold")).pack(side="right",padx=16,pady=8)
+        tk.Label(report_heading,text="استخراج ومراجعة وطباعة التقارير",bg="#003E68",fg="#D9F1FC",font=("Segoe UI",9)).pack(side="left",padx=16,pady=12)
+        bar=tk.Frame(report_shell,bg="#F5FAFD",highlightbackground="#D2E1EA",highlightthickness=1)
+        bar.pack(fill="x",padx=10,pady=(10,6))
         report_default_start=date.today().replace(day=1).strftime("%d-%m-%Y")
-        start=ttk.Entry(bar,width=15,justify="right");start.insert(0,report_default_start);start.pack(side="right")
-        ttk.Label(bar,text="إلى تاريخ").pack(side="right",padx=5)
-        end=ttk.Entry(bar,width=15,justify="right");end.insert(0,date.today().strftime("%d-%m-%Y"));end.pack(side="right")
-        ttk.Label(bar,text="تصنيف التقارير").pack(side="right",padx=(12,5))
+        ttk.Label(bar,text="من تاريخ",font=("Segoe UI",10,"bold")).pack(side="right",padx=(12,4),pady=9)
+        start=ttk.Entry(bar,width=15,justify="center",font=("Segoe UI",10));start.insert(0,report_default_start);start.pack(side="right",padx=3,pady=7,ipady=3)
+        ttk.Label(bar,text="إلى تاريخ",font=("Segoe UI",10,"bold")).pack(side="right",padx=(12,4),pady=9)
+        end=ttk.Entry(bar,width=15,justify="center",font=("Segoe UI",10));end.insert(0,date.today().strftime("%d-%m-%Y"));end.pack(side="right",padx=3,pady=7,ipady=3)
+        ttk.Label(bar,text="تصنيف التقارير",font=("Segoe UI",10,"bold")).pack(side="right",padx=(12,5))
         report_scope=tk.StringVar(value="التقرير الشامل")
-        report_category=tk.StringVar(value="المالية والقوائم")
-        scope_combo=ttk.Combobox(bar,textvariable=report_category,state="readonly",width=24,height=12,justify="right",
-            values=("المالية والقوائم","الصندوق والتحصيل","الأنشطة الرياضية","الكباتن والمراكب","الأطراف والرقابة","الأصول والمخزون"))
+        report_category=tk.StringVar(value="التقارير المالية والمحاسبية")
+        scope_combo=ttk.Combobox(bar,textvariable=report_category,state="readonly",width=30,height=12,justify="right",
+            values=("التقارير المالية والمحاسبية","الصندوق والتحصيل","تقارير التشغيل المباشر","تقارير التشغيل غير المباشر والإدارية","الكباتن والمراكب","الأطراف والرقابة","الأصول والمخزون"))
         scope_combo.pack(side="right",padx=4)
         ttk.Button(bar,text="الكاياك المسجل خلال الشهر",command=lambda:(setattr(self,"_monthly_register_start",start.get()),setattr(self,"_monthly_register_end",end.get()),self.show_monthly_activity_registry("KAYAKING")),width=21,style="ReportAction.TButton").pack(side="right",padx=3)
         ttk.Button(bar,text="التجديف المسجل خلال الشهر",command=lambda:(setattr(self,"_monthly_register_start",start.get()),setattr(self,"_monthly_register_end",end.get()),self.show_monthly_activity_registry("ROWING")),width=21,style="ReportAction.TButton").pack(side="right",padx=3)
@@ -8243,23 +9443,62 @@ class AcademyWindow(tk.Tk):
 
         # Rebuilt report center: one category selector + one dependent report selector.
         # All report names below route through the existing, tested report dispatcher.
+        # Unified catalog: legacy reports and approved additions, grouped by use.
+        # Every entry below is routed either to a dedicated viewer or the shared
+        # period report renderer; no placeholder report names are exposed.
         report_catalog = {
-            "المالية والقوائم": ["التقرير الشامل", "قائمة الدخل", "قائمة المركز المالي", "ميزان المراجعة", "ميزان مراجعة تفصيلي بالأرصدة", "الأستاذ العام لكل حساب", "قائمة التدفقات النقدية", "تقرير الإيرادات والمصروفات وصافي الربح/الخسارة", "التقرير المجمع للإيرادات والمصروفات وصافي النتيجة", "تقرير التغيرات في حقوق الملكية"],
-            "الصندوق والتحصيل": ["تقرير حركة الصندوق والبنوك", "تقرير صافي إيرادات الكاياك النقدية", "تقرير صافي إيرادات التجديف النقدية", "تقرير إيرادات الكاياك كاملًا", "تقرير إيرادات التجديف كاملًا", "تقرير وفرها – الخدمات والعمولات والتحصيلات", "المطابقة البنكية التفصيلية"],
-            "الأنشطة الرياضية": ["تقرير الكاياك", "تقرير التجديف", "تقرير الكاياك اليومي", "تقرير التجديف اليومي", "تقرير اللنش اليومي", "تقرير الإرغوميتر اليومي", "تقرير SUP اليومي", "تقرير اليوجا اليومي", "الكاياك المسجل خلال الشهر", "التجديف المسجل خلال الشهر"],
-            "الكباتن والمراكب": ["نسبة أجور الكباتن", "تقرير حصة أصحاب مراكب الكاياك", "تقرير بوردز"],
-            "الأطراف والرقابة": ["أرصدة حسابات الأطراف", "مراجعة القيود وسلامة النظام"],
-            "الأصول والمخزون": ["سجل وإهلاك الأصول الثابتة", "حركة وتقييم المخزون", "أعمار الدائنين حسب تاريخ الاستحقاق", "تقرير ضريبة القيمة المضافة"],
+            "التقارير المالية والمحاسبية": [
+                "التقرير الشامل", "ملخص الإدارة العليا اليومي", "قائمة الدخل", "قائمة المركز المالي", "ميزان المراجعة",
+                "ميزان مراجعة تفصيلي بالأرصدة", "الأستاذ العام لكل حساب", "قائمة التدفقات النقدية",
+                "تقرير الإيرادات والمصروفات وصافي الربح/الخسارة",
+                "التقرير المجمع للإيرادات والمصروفات وصافي النتيجة",
+                "تقرير التغيرات في حقوق الملكية", "دفتر اليومية الموحد",
+                "تفصيل حساب 404 — إيرادات الاشتراكات حسب اسم ونوع الخطة"
+            ],
+            "الصندوق والتحصيل": [
+                "تقرير حركة الصندوق والبنوك", "تقرير التحويلات بين الحسابات",
+                "تقرير وفرها – الخدمات والعمولات والتحصيلات", "تقرير مستحقات المنصات",
+                "المطابقة البنكية التفصيلية", "مطابقة وسائل التحصيل مع دفتر اليومية",
+                "تقرير صافي إيرادات الكاياك النقدية", "تقرير صافي إيرادات التجديف النقدية",
+                "تقرير إيرادات الكاياك كاملًا", "تقرير إيرادات التجديف كاملًا"
+            ],
+            "تقارير التشغيل المباشر": [
+                "تقرير الكاياك", "تقرير التجديف", "مطابقة المتدربين مع الإيرادات والتحصيل",
+                "تقرير الكاياك اليومي", "تقرير التجديف اليومي", "تقرير اللنش اليومي",
+                "تقرير الإرغوميتر اليومي", "تقرير SUP اليومي", "تقرير اليوجا اليومي",
+                "الكاياك المسجل خلال الشهر", "التجديف المسجل خلال الشهر",
+                "تقرير إيجار المراكب من الغير"
+            ],
+            "المرتبات والأجور والسلف والتسويات": [
+                "تقرير جميع الأجور والمرتبات والمصنعيات",
+                "تقرير أجور الكباتن خلال الفترة — كاياك وتجديف",
+                "نسبة أجور الكباتن", "سجل السلف والمبالغ المقدمة",
+                "تقرير تسويات ومخالصات العاملين"
+            ],
+            "الكباتن والمراكب وملاك الكاياك": [
+                "تقرير حصة أصحاب مراكب الكاياك", "تقرير بوردز",
+                "سجل صرف أجور كباتن الكاياك", "سجل أذون خروج المراكب والمعدات ومحاضر العودة"
+            ],
+            "الأصول والمخزون": [
+                "سجل وإهلاك الأصول الثابتة", "حركة وتقييم المخزون",
+                "تقرير ضريبة القيمة المضافة", "أعمار الدائنين حسب تاريخ الاستحقاق",
+                "المطابقة البنكية التفصيلية"
+            ],
+            "الأطراف والحوكمة والرقابة": [
+                "أرصدة حسابات الأطراف", "مراجعة القيود وسلامة النظام"
+            ]
         }
-        report_center=ttk.LabelFrame(parent,text="مركز استخراج التقارير — اختر التصنيف ثم التقرير المطلوب",padding=(10,8))
-        report_center.pack(fill="x",padx=12,pady=(2,6))
-        selector_row=ttk.Frame(report_center); selector_row.pack(fill="x")
+        report_center=tk.Frame(report_shell,bg="#FFFFFF",highlightbackground="#C7D9E5",highlightthickness=1)
+        report_center.pack(fill="x",padx=10,pady=6)
+        report_center_title=tk.Label(report_center,text="اختيار التقرير",bg="#E5F1F8",fg="#003E68",font=("Segoe UI",11,"bold"),anchor="e",padx=12,pady=7)
+        report_center_title.pack(fill="x")
+        selector_row=tk.Frame(report_center,bg="#FFFFFF"); selector_row.pack(fill="x",padx=10,pady=(8,2))
         ttk.Label(selector_row,text="التقرير داخل التصنيف",font=("Segoe UI",10,"bold")).pack(side="right",padx=(8,4))
         report_choice=tk.StringVar(value="التقرير الشامل")
         report_combo=ttk.Combobox(selector_row,textvariable=report_choice,state="readonly",width=48,height=18,justify="right")
         report_combo.pack(side="right",fill="x",expand=True,padx=4)
         report_description=tk.StringVar(value="اختر التقرير ثم اضغط عرض / تحديث التقرير لاستخراج النتائج للفترة المحددة.")
-        ttk.Label(report_center,textvariable=report_description,anchor="e",foreground="#24527A",padding=(5,6)).pack(fill="x")
+        ttk.Label(report_center,textvariable=report_description,anchor="e",foreground="#24527A",padding=(8,7),font=("Segoe UI",9)).pack(fill="x",padx=8,pady=(0,6))
         def refresh_report_choices(_event=None):
             names=report_catalog.get(report_category.get(),[])
             report_combo.configure(values=names)
@@ -8281,32 +9520,75 @@ class AcademyWindow(tk.Tk):
         refresh_report_choices()
 
         period_caption=tk.StringVar(value="الفترة المطلوبة: —")
-        period_header=ttk.Label(parent,textvariable=period_caption,anchor="e",
-            font=("Segoe UI",11,"bold"),foreground="#073B70",padding=(12,5))
-        period_header.pack(fill="x",padx=15,pady=(2,0))
+        period_header=tk.Label(report_shell,textvariable=period_caption,anchor="e",bg="#DCEBF4",
+            font=("Segoe UI",10,"bold"),fg="#073B70",padx=12,pady=8)
+        period_header.pack(fill="x",padx=10,pady=(4,6))
         def update_period_caption():
             try:
                 d1,d2=selected_report_range()
                 period_caption.set(f"الفترة المطلوبة: من {display_user_date(d1)} إلى {display_user_date(d2)}")
             except Exception:
                 period_caption.set("الفترة المطلوبة: يرجى مراجعة تاريخ البداية والنهاية")
-        report_wrap=ttk.Frame(parent,padding=(10,4,10,2)); report_wrap.pack(fill="both",expand=True)
-        out=ttk.Treeview(report_wrap,columns=("item","value"),show="headings",height=10)
-        out.heading("item",text="البيان"); out.heading("value",text="القيمة")
+        table_card=tk.Frame(report_shell,bg="#FFFFFF",highlightbackground="#C7D9E5",highlightthickness=1)
+        table_card.pack(fill="both",expand=True,padx=10,pady=(0,7))
+        table_title=tk.Label(table_card,text="جدول نتائج التقرير",bg="#E5F1F8",fg="#003E68",font=("Segoe UI",11,"bold"),anchor="e",padx=12,pady=7)
+        table_title.pack(fill="x")
+        table_tools=tk.Frame(table_card,bg="#F7FAFC")
+        table_tools.pack(fill="x",padx=8,pady=(6,0))
+        table_count=tk.StringVar(value="عدد البنود: 0")
+        tk.Label(table_tools,textvariable=table_count,bg="#F7FAFC",fg="#526B7D",font=("Segoe UI",9,"bold")).pack(side="right",padx=6)
+        tk.Label(table_tools,text="ترتيب الجدول: اضغط على عنوان العمود",bg="#F7FAFC",fg="#526B7D",font=("Segoe UI",9)).pack(side="left",padx=6)
+        report_wrap=ttk.Frame(table_card,padding=(8,6,8,8)); report_wrap.pack(fill="both",expand=True)
+        report_style=ttk.Style()
+        report_style.configure("OarReport.Treeview",rowheight=32,font=("Segoe UI",10),background="#FFFFFF",fieldbackground="#FFFFFF",foreground="#172F43",borderwidth=0)
+        report_style.configure("OarReport.Treeview.Heading",font=("Segoe UI",10,"bold"),background="#D8E9F3",foreground="#003E68",relief="flat",padding=(8,8))
+        report_style.map("OarReport.Treeview",background=[("selected","#B9E4F5")],foreground=[("selected","#003E68")])
+        out=ttk.Treeview(report_wrap,columns=("serial","item","value"),show="headings",height=12,style="OarReport.Treeview")
+        def sort_report_column(column):
+            items=list(out.get_children(""))
+            def sort_key(item_id):
+                raw=str(out.set(item_id,column) or "").replace(",","").replace("ج.م","").strip()
+                try: return (0,float(raw))
+                except (TypeError,ValueError): return (1,raw.casefold())
+            reverse=bool(getattr(out,"_sort_reverse_"+column,False))
+            items.sort(key=sort_key,reverse=reverse)
+            for position,item_id in enumerate(items): out.move(item_id,"",position)
+            setattr(out,"_sort_reverse_"+column,not reverse)
+        out.heading("serial",text="م",command=lambda:sort_report_column("serial"))
+        out.heading("item",text="البيان",command=lambda:sort_report_column("item"))
+        out.heading("value",text="القيمة",command=lambda:sort_report_column("value"))
+        out.column("serial",anchor="center",width=58,stretch=False)
         out.column("item",anchor="e",width=760,stretch=True)
-        out.column("value",anchor="center",width=190,stretch=False)
-        out.tag_configure("odd",background="#FFFFFF",foreground="#000000")
-        out.tag_configure("even",background="#F0F1F2",foreground="#000000")
-        out.tag_configure("section",background="#E4EBD9",foreground="#203020",font=("Segoe UI",12,"bold"))
-        out.tag_configure("total",background="#DCE8F2",foreground="#17324D",font=("Segoe UI",12,"bold"))
+        out.column("value",anchor="center",width=205,stretch=False)
+        out.tag_configure("odd",background="#FFFFFF",foreground="#172F43")
+        out.tag_configure("even",background="#F3F8FB",foreground="#172F43")
+        out.tag_configure("section",background="#DCEAF3",foreground="#003E68",font=("Segoe UI",10,"bold"))
+        out.tag_configure("total",background="#E0F0E6",foreground="#14532D",font=("Segoe UI",11,"bold"))
         out_scroll=ttk.Scrollbar(report_wrap,orient="vertical",command=out.yview)
-        out.configure(yscrollcommand=out_scroll.set)
+        out_xscroll=ttk.Scrollbar(report_wrap,orient="horizontal",command=out.xview)
+        out.configure(yscrollcommand=out_scroll.set,xscrollcommand=out_xscroll.set)
         out.grid(row=0,column=0,sticky="nsew"); out_scroll.grid(row=0,column=1,sticky="ns")
+        out_xscroll.grid(row=1,column=0,sticky="ew")
         report_wrap.rowconfigure(0,weight=1); report_wrap.columnconfigure(0,weight=1)
-        total_bar=ttk.Frame(parent,padding=(10,3,10,5)); total_bar.pack(fill="x")
-        total_caption=ttk.Label(total_bar,text="صافي الإيراد للفترة",font=("Segoe UI",12,"bold"))
+        _tree_insert=out.insert
+        _tree_delete=out.delete
+        def tracked_tree_insert(*args,**kwargs):
+            result=_tree_insert(*args,**kwargs)
+            try: table_count.set(f"عدد البنود: {len(out.get_children('')):,}")
+            except Exception: pass
+            return result
+        def tracked_tree_delete(*args,**kwargs):
+            result=_tree_delete(*args,**kwargs)
+            try: table_count.set(f"عدد البنود: {len(out.get_children('')):,}")
+            except Exception: pass
+            return result
+        out.insert=tracked_tree_insert
+        out.delete=tracked_tree_delete
+        total_bar=tk.Frame(report_shell,bg="#F1F7FA",highlightbackground="#C7D9E5",highlightthickness=1)
+        total_bar.pack(fill="x",padx=10,pady=(0,9))
+        total_caption=ttk.Label(total_bar,text="صافي الإيراد للفترة",font=("Segoe UI",11,"bold"),padding=7)
         total_caption.pack(side="right",padx=10)
-        total_value=ttk.Label(total_bar,text="—",font=("Segoe UI",12,"bold"),foreground="#9B2525")
+        total_value=ttk.Label(total_bar,text="—",font=("Segoe UI",13,"bold"),foreground="#9B2525",padding=7)
         total_value.pack(side="right")
         start.bind("<KeyRelease>", lambda _e: update_period_caption())
         end.bind("<KeyRelease>", lambda _e: update_period_caption())
@@ -8339,10 +9621,43 @@ class AcademyWindow(tk.Tk):
             title=f"{scope_name} — من {display_user_date(date_from)} إلى {display_user_date(date_to)}"
             rows=[]
             result_net=0.0
-            def section(name): rows.append((name,"","section"))
-            def line(name,value): rows.append((name,f"{float(value):,.2f} ج.م" if isinstance(value,(int,float)) else str(value),"row"))
-            def total(name,value): rows.append((name,f"{float(value):,.2f} ج.م" if isinstance(value,(int,float)) else str(value),"total"))
-            if scope_name=="التقرير المجمع للإيرادات والمصروفات وصافي النتيجة":
+            def section(name): rows.append((report_display_text(name),"","section"))
+            def line(name,value): rows.append((report_display_text(name),report_display_text(f"{float(value):,.2f} ج.م" if isinstance(value,(int,float)) else value),"row"))
+            def total(name,value): rows.append((report_display_text(name),report_display_text(f"{float(value):,.2f} ج.م" if isinstance(value,(int,float)) else value),"total"))
+            if scope_name=="ملخص الإدارة العليا اليومي":
+                section("مؤشرات الإدارة العليا — ملخص الفترة المحددة")
+                with self.conn() as c:
+                    activity_ids={str(r["activity_name"]).upper():int(r["activity_id"]) for r in c.execute("SELECT activity_name,activity_id FROM activities").fetchall()}
+                    def revenue_for(code):
+                        aid=activity_ids.get(code,-1)
+                        return float(c.execute("SELECT COALESCE(SUM(total_amount),0) FROM revenues WHERE activity_id=? AND date(COALESCE(operation_date,revenue_date)) BETWEEN date(?) AND date(?)",(aid,date_from,date_to)).fetchone()[0] or 0)
+                    kayak_revenue=revenue_for("KAYAKING")
+                    rowing_direct=revenue_for("ROWING")
+                    rowing_single=float(c.execute("SELECT COALESCE(SUM(ss.amount),0) FROM subscription_sales ss JOIN subscription_plans sp USING(plan_id) WHERE sp.sessions_count=1 AND date(ss.sale_date) BETWEEN date(?) AND date(?)",(date_from,date_to)).fetchone()[0] or 0)
+                    rowing_multi=float(c.execute("SELECT COALESCE(SUM(ss.amount),0) FROM subscription_sales ss JOIN subscription_plans sp USING(plan_id) WHERE sp.sessions_count>1 AND date(ss.sale_date) BETWEEN date(?) AND date(?)",(date_from,date_to)).fetchone()[0] or 0)
+                    rowing_count=int(c.execute("SELECT COUNT(*) FROM revenues WHERE activity_id=? AND date(COALESCE(operation_date,revenue_date)) BETWEEN date(?) AND date(?)",(activity_ids.get("ROWING",-1),date_from,date_to)).fetchone()[0] or 0)
+                    kayak_count=int(c.execute("SELECT COUNT(*) FROM revenues WHERE activity_id=? AND date(COALESCE(operation_date,revenue_date)) BETWEEN date(?) AND date(?)",(activity_ids.get("KAYAKING",-1),date_from,date_to)).fetchone()[0] or 0)
+                income=db.income_statement(date_from,date_to)
+                wage_summary=db.captain_wage_period_summary(date_from,date_to,path=db.DB_PATH)
+                section("الإيرادات حسب النشاط والتصنيف المحاسبي")
+                total("إجمالي إيرادات الكاياك",kayak_revenue)
+                line("إيرادات التجديف — سيشنات مباشرة",rowing_direct)
+                line("إيرادات التجديف — خطط حصة واحدة",rowing_single)
+                total("إجمالي الحصص المنفردة للتجديف",rowing_direct+rowing_single)
+                line("إيرادات التجديف — اشتراكات متعددة الحصص",rowing_multi)
+                total("إجمالي إيرادات التجديف",rowing_direct+rowing_single+rowing_multi)
+                section("حركة التشغيل والأجور")
+                line("عدد عمليات الكاياك",kayak_count)
+                line("عدد عمليات التجديف المباشرة",rowing_count)
+                line("أجور الكاياك المدفوعة",float(wage_summary["totals"].get("kayak_paid",0) or 0))
+                line("أجور التجديف الشهرية المدفوعة",float(wage_summary["totals"].get("rowing_paid",0) or 0))
+                section("الموقف المالي المختصر — دفتر اليومية الموحد")
+                total("صافي الإيرادات المرحلة",income["net_revenue"])
+                total("إجمالي المصروفات المرحلة",income["total_expenses"])
+                result_net=float(income["net_profit"])
+                total("صافي الربح / الخسارة للفترة",result_net)
+                line("تنبيه رقابي — مصروفات غير مرحلة",db.expense_journal_posting_status(date_from,date_to)["unposted_total"])
+            elif scope_name=="التقرير المجمع للإيرادات والمصروفات وصافي النتيجة":
                 # Compact management summary: operational breakdown is shown for
                 # understanding; the final profit/loss is taken only from the
                 # posted unified journal to prevent duplicate wage deductions.
@@ -8361,25 +9676,19 @@ class AcademyWindow(tk.Tk):
                         JOIN revenues r ON r.revenue_id=f.source_id WHERE f.source_type='REVENUE'
                         AND r.activity_id=? AND date(f.refund_date) BETWEEN date(?) AND date(?)""",
                         (kaid,date_from,date_to)).fetchone()[0] or 0)
-                    kayak_wages = float(c.execute("""SELECT COALESCE(SUM(p.amount),0) FROM captain_payments p
-                        WHERE p.wage_type='KAYAK_DAILY' AND date(p.payment_date) BETWEEN date(?) AND date(?)
-                          AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id)""",
-                        (date_from,date_to)).fetchone()[0] or 0)
-                    kayak_legacy = float(c.execute("""SELECT COALESCE(SUM(e.amount),0) FROM expenses e
-                        WHERE e.expense_account_code='5101' AND date(e.expense_date) BETWEEN date(?) AND date(?)
-                          AND NOT EXISTS(SELECT 1 FROM captain_payments p WHERE p.expense_id=e.expense_id)""",(date_from,date_to)).fetchone()[0] or 0)
-                    rowing_session = float(c.execute("""SELECT COALESCE(SUM(total_amount),0) FROM revenues
-                        WHERE activity_id=? AND date(revenue_date) BETWEEN date(?) AND date(?)""",
+                    rowing_direct_sessions = float(c.execute("""SELECT COALESCE(SUM(total_amount),0) FROM revenues
+                        WHERE activity_id=? AND date(COALESCE(operation_date,revenue_date)) BETWEEN date(?) AND date(?)""",
                         (raid,date_from,date_to)).fetchone()[0] or 0)
+                    rowing_single_session_sales = float(c.execute("""SELECT COALESCE(SUM(ss.amount),0) FROM subscription_sales ss
+                        JOIN subscription_plans sp USING(plan_id) WHERE sp.sessions_count=1
+                          AND date(ss.sale_date) BETWEEN date(?) AND date(?)""",(date_from,date_to)).fetchone()[0] or 0)
+                    rowing_session = rowing_direct_sessions + rowing_single_session_sales
                     rowing_subs = float(c.execute("""SELECT COALESCE(SUM(ss.amount),0) FROM subscription_sales ss
-                        WHERE date(ss.sale_date) BETWEEN date(?) AND date(?)""",(date_from,date_to)).fetchone()[0] or 0)
-                    rowing_wages = float(c.execute("""SELECT COALESCE(SUM(p.amount),0) FROM captain_payments p
-                        WHERE p.wage_type='ROWING_MONTHLY' AND date(p.payment_date) BETWEEN date(?) AND date(?)
-                          AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id)""",
-                        (date_from,date_to)).fetchone()[0] or 0)
-                    rowing_legacy = float(c.execute("""SELECT COALESCE(SUM(e.amount),0) FROM expenses e
-                        WHERE e.expense_account_code='5102' AND date(e.expense_date) BETWEEN date(?) AND date(?)
-                          AND NOT EXISTS(SELECT 1 FROM captain_payments p WHERE p.expense_id=e.expense_id)""",(date_from,date_to)).fetchone()[0] or 0)
+                        JOIN subscription_plans sp USING(plan_id) WHERE sp.sessions_count>1
+                          AND date(ss.sale_date) BETWEEN date(?) AND date(?)""",(date_from,date_to)).fetchone()[0] or 0)
+                wage_summary = db.captain_wage_period_summary(date_from,date_to,path=db.DB_PATH)
+                kayak_wages = float(wage_summary['totals']['kayak_paid'])
+                rowing_wages = float(wage_summary['totals']['rowing_paid'])
                 line("عملاء الكاياك — نقدي",float(k["cash"] or 0))
                 line("تحصيلات الكاياك — بنكي",float(k["bank"] or 0))
                 line("تحصيلات الكاياك — فودافون كاش",float(k["vodafone"] or 0))
@@ -8388,50 +9697,23 @@ class AcademyWindow(tk.Tk):
                 line("مردودات الكاياك",refunds_k)
                 total("صافي إيراد الكاياك قبل الأجور",float(k["gross"] or 0)-refunds_k)
                 section("ثانياً — تكلفة الكاياك")
-                total("إجمالي أجور الكاياك المصروفة نقدًا خلال الفترة",kayak_wages+kayak_legacy)
+                total("إجمالي أجور الكاياك المدفوعة فور التشغيل أو بسند مستقل — دون تكرار",kayak_wages)
                 section("ثالثاً — إيرادات التجديف")
-                line("إيرادات سيشن التجديف",rowing_session)
-                line("إيرادات اشتراكات التجديف",rowing_subs)
-                total("إجمالي إيرادات التجديف (سيشن + اشتراك)",rowing_session+rowing_subs)
+                line("إيرادات الحصص المنفردة للتجديف (سيشن مباشر + خطة حصة واحدة)",rowing_session)
+                line("إيرادات الاشتراكات متعددة الحصص للتجديف فقط",rowing_subs)
+                total("إجمالي إيرادات نشاط التجديف — الحصص المنفردة والاشتراكات متعددة الحصص",rowing_session+rowing_subs)
                 section("رابعاً — أجور كباتن التجديف")
-                total("إجمالي أجور التجديف المصروفة نقدًا خلال الفترة",rowing_wages+rowing_legacy)
-                section("كشف أجور الكباتن — تفصيلي خلال الفترة")
-                with self.conn() as c:
-                    kayak_captains = c.execute("""SELECT canonical.captain_name, COALESCE(SUM(kc.rate),0) amount
-                        FROM kayak_operation_captains kc JOIN revenues r ON r.revenue_id=kc.revenue_id
-                        JOIN captains cp ON cp.captain_id=kc.captain_id
-                        LEFT JOIN captain_aliases ca ON ca.alias_captain_id=cp.captain_id
-                        JOIN captains canonical ON canonical.captain_id=COALESCE(ca.canonical_captain_id,cp.captain_id)
-                        WHERE r.activity_id=? AND date(COALESCE(r.operation_date,r.revenue_date)) BETWEEN date(?) AND date(?)
-                        GROUP BY canonical.captain_id,canonical.captain_name ORDER BY canonical.captain_name""",(kaid,date_from,date_to)).fetchall()
-                    kayak_paid = c.execute("""SELECT canonical.captain_name, COALESCE(SUM(p.amount),0) amount
-                        FROM captain_payments p JOIN captains cp ON cp.captain_id=p.captain_id
-                        LEFT JOIN captain_aliases ca ON ca.alias_captain_id=cp.captain_id
-                        JOIN captains canonical ON canonical.captain_id=COALESCE(ca.canonical_captain_id,cp.captain_id)
-                        WHERE p.wage_type='KAYAK_DAILY' AND p.payment_date BETWEEN ? AND ?
-                          AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id)
-                        GROUP BY canonical.captain_id,canonical.captain_name ORDER BY canonical.captain_name""",(date_from,date_to)).fetchall()
-                    rowing_captains = c.execute("""SELECT canonical.captain_name, COALESCE(SUM(rs.captain_rate),0) amount
-                        FROM rowing_sessions rs JOIN captains cp ON cp.captain_id=rs.captain_id
-                        LEFT JOIN captain_aliases ca ON ca.alias_captain_id=cp.captain_id
-                        JOIN captains canonical ON canonical.captain_id=COALESCE(ca.canonical_captain_id,cp.captain_id)
-                        WHERE rs.status='COMPLETED' AND date(rs.session_date) BETWEEN date(?) AND date(?)
-                        GROUP BY canonical.captain_id,canonical.captain_name ORDER BY canonical.captain_name""",(date_from,date_to)).fetchall()
-                    rowing_paid = c.execute("""SELECT canonical.captain_name, COALESCE(SUM(p.amount),0) amount
-                        FROM captain_payments p JOIN captains cp ON cp.captain_id=p.captain_id
-                        LEFT JOIN captain_aliases ca ON ca.alias_captain_id=cp.captain_id
-                        JOIN captains canonical ON canonical.captain_id=COALESCE(ca.canonical_captain_id,cp.captain_id)
-                        WHERE p.wage_type='ROWING_MONTHLY' AND p.payment_date BETWEEN ? AND ?
-                          AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id)
-                        GROUP BY canonical.captain_id,canonical.captain_name ORDER BY canonical.captain_name""",(date_from,date_to)).fetchall()
-                for item in kayak_captains:
-                    line(f"كابتن كاياك — {item['captain_name']} | ريت تشغيلي",float(item['amount'] or 0))
-                for item in kayak_paid:
-                    line(f"كابتن كاياك — {item['captain_name']} | مصروف فعلي",float(item['amount'] or 0))
-                for item in rowing_captains:
-                    line(f"كابتن تجديف — {item['captain_name']} | ريت تشغيلي من الجلسات",float(item['amount'] or 0))
-                for item in rowing_paid:
-                    line(f"كابتن تجديف — {item['captain_name']} | مصروف فعلي",float(item['amount'] or 0))
+                total("إجمالي أجور كباتن التجديف الشهرية المصروفة",rowing_wages)
+                total("صافي إيراد التجديف بعد خصم الأجور الشهرية",rowing_session+rowing_subs-rowing_wages)
+                section("كشف أجور الكباتن — تفصيلي بالمبالغ المدفوعة فعلياً دون تكرار")
+                for item in wage_summary.get("kayak",[]):
+                    paid=float(item.get("paid_amount") or 0)
+                    if paid:
+                        line(f"كابتن كاياك — {item.get('captain_name','-')} | مدفوع فور التشغيل/صرف مستقل",paid)
+                for item in wage_summary.get("rowing",[]):
+                    paid=float(item.get("paid_amount") or 0)
+                    if paid:
+                        line(f"كابتن تجديف — {item.get('captain_name','-')} | أجر شهري مدفوع",paid)
                 section("خامساً — تسويات بوردز والمستفيدين")
                 settlements = db.kayak_owner_settlements_list(date_from=date_from,date_to=date_to,path=db.DB_PATH)
                 if settlements:
@@ -8448,9 +9730,9 @@ class AcademyWindow(tk.Tk):
                 line("مردودات وتخفيضات الإيرادات المرحلة",income["total_contra_revenue"])
                 total("صافي الإيرادات المرحلة",income["net_revenue"])
                 for item in income["revenues"]:
-                    line(f"إيراد — {item['account_code']} — {item['account_name']}",item["balance"])
+                    line(f"إيراد — {item['account_name']}",item["balance"])
                 for item in income["expenses"]:
-                    line(f"مصروف — {item['account_code']} — {item['account_name']}",item["balance"])
+                    line(f"مصروف — {item['account_name']}",item["balance"])
                 total("إجمالي المصروفات المرحلة",income["total_expenses"])
                 section("النتيجة النهائية")
                 result_net=income["net_profit"]
@@ -8504,17 +9786,21 @@ class AcademyWindow(tk.Tk):
                             (activity_id,date_from,date_to)).fetchall()
                     subscription_rows = []
                     if not kayak:
-                        subscription_rows = c.execute("""SELECT date(sale_date) report_date,
-                            COALESCE(customer_name,'-') customer_name,
-                            'اشتراك — ' || COALESCE((SELECT plan_name FROM subscription_plans p WHERE p.plan_id=ss.plan_id), '') description,
-                            amount total_amount, CASE WHEN payment_method='Cash' THEN amount ELSE 0 END cash_amount
-                            FROM subscription_sales ss WHERE date(sale_date) BETWEEN date(?) AND date(?)
-                            ORDER BY date(sale_date),sale_id""",(date_from,date_to)).fetchall()
-                    wage_type = "KAYAK_DAILY" if kayak else "ROWING_MONTHLY"
-                    wage_rows = c.execute("""SELECT date(cp.payment_date) payment_date, COALESCE(c.captain_name,'-') captain_name,
-                        cp.amount FROM captain_payments cp JOIN captains c ON c.captain_id=cp.captain_id
-                        WHERE cp.wage_type=? AND date(cp.payment_date) BETWEEN date(?) AND date(?)
-                        ORDER BY date(cp.payment_date),cp.payment_id""",(wage_type,date_from,date_to)).fetchall() if cash_net else []
+                        subscription_rows = c.execute("""SELECT date(ss.sale_date) report_date,
+                            COALESCE(ss.customer_name,'-') customer_name,
+                            CASE WHEN sp.sessions_count=1 THEN 'سيشن تجديف — ' ELSE 'اشتراك شهري — ' END || COALESCE(sp.plan_name,'') description,
+                            ss.amount total_amount, CASE WHEN ss.payment_method='Cash' THEN ss.amount ELSE 0 END cash_amount
+                            FROM subscription_sales ss JOIN subscription_plans sp USING(plan_id)
+                            WHERE date(ss.sale_date) BETWEEN date(?) AND date(?)
+                            ORDER BY date(ss.sale_date),ss.sale_id""",(date_from,date_to)).fetchall()
+                    wage_rows = []
+                if cash_net:
+                    wage_summary = db.captain_wage_period_summary(date_from,date_to,path=db.DB_PATH)
+                    paid_rows = wage_summary["kayak"] if kayak else wage_summary["rowing"]
+                    wage_rows = [{"payment_date":item.get("last_payment_date") or date_to,
+                                  "captain_name":item.get("captain_name") or "-",
+                                  "amount":float(item.get("paid_amount") or 0)}
+                                 for item in paid_rows if float(item.get("paid_amount") or 0)>0]
                 all_revenues = list(revenue_rows) + list(subscription_rows)
                 revenue_total = sum(float(r["total_amount"] or 0) for r in all_revenues)
                 cash_total = sum(float(r["cash_amount"] or 0) for r in all_revenues)
@@ -8538,6 +9824,34 @@ class AcademyWindow(tk.Tk):
                     line("لا توجد إيرادات مسجلة خلال الفترة المحددة",0)
                 if cash_net and not wage_rows:
                     line("لا توجد مدفوعات أجور مسجلة نقدًا خلال الفترة المحددة",0)
+            elif scope_name=="مطابقة المتدربين مع الإيرادات والتحصيل":
+                data=db.student_revenue_reconciliation_report(date_from,date_to)
+                section("مطابقة المتدربين — السيشنات المباشرة والاشتراكات والحضور")
+                for item in data["rows"]:
+                    section(item["customer_name"])
+                    line("السيشنات المباشرة — عدد العمليات",item["direct_operations"])
+                    line("المبالغ المسددة للسيشنات المباشرة",item["direct_session_amount"])
+                    line("الاشتراكات — عدد المبيعات",item["subscription_sales"])
+                    line("إجمالي الجلسات المشتراة بالاشتراكات",item["sessions_purchased"])
+                    line("المبالغ المسددة للاشتراكات",item["subscription_amount"])
+                    line("عدد مرات الحضور المسجلة",item["attendance_sessions"])
+                    line("عدد الجلسات المستهلكة من الاشتراكات",item["sessions_consumed"])
+                    total("إجمالي ما سدده المتدرب",item["total_collected"])
+                    for warning in item["source_warnings"]:
+                        line("تنبيه مراجعة",warning)
+                section("الإجماليات الختامية")
+                total("إجمالي تحصيل السيشنات المباشرة",data["totals"]["direct_session_amount"])
+                total("إجمالي تحصيل الاشتراكات",data["totals"]["subscription_amount"])
+                result_net=data["totals"]["total_collected"]
+                total("إجمالي التحصيل للمتدربين",result_net)
+                line("عدد عمليات السيشن المباشر",data["totals"]["direct_operations"])
+                line("عدد مبيعات الاشتراكات",data["totals"]["subscription_sales"])
+                line("إجمالي الجلسات المشتراة بالاشتراكات",data["totals"]["sessions_purchased"])
+                line("إجمالي مرات الحضور",data["totals"]["attendance_sessions"])
+                line("إجمالي الجلسات المستهلكة",data["totals"]["sessions_consumed"])
+                line("أساس المطابقة",data["note"])
+                if not data["rows"]:
+                    line("لا توجد تحصيلات أو حضور مسجل خلال الفترة",0)
             elif scope_name=="تقرير الكاياك":
                 # Activity result uses all collection channels and is separate from the
                 # independently approved monthly kayak-owner settlement calculation.
@@ -8549,9 +9863,9 @@ class AcademyWindow(tk.Tk):
                         WHERE f.source_type='REVENUE' AND r.activity_id=? AND date(f.refund_date) BETWEEN date(?) AND date(?)""",(aid,date_from,date_to)).fetchone()[0] or 0)
                     accrued=float(c.execute("""SELECT COALESCE(SUM(k.rate),0) FROM kayak_operation_captains k JOIN revenues r ON r.revenue_id=k.revenue_id
                         WHERE r.activity_id=? AND date(COALESCE(r.operation_date,r.revenue_date)) BETWEEN date(?) AND date(?)""",(aid,date_from,date_to)).fetchone()[0] or 0)
-                    legacy=float(c.execute("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE expense_account_code='5101' AND expense_date BETWEEN ? AND ?",(date_from,date_to)).fetchone()[0] or 0)
                     direct=float(c.execute("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE activity_id=? AND expense_date BETWEEN ? AND ? AND COALESCE(expense_account_code,'')<>'5101'",(aid,date_from,date_to)).fetchone()[0] or 0)
-                wages=round(accrued+legacy,2)
+                wage_summary=db.captain_wage_period_summary(date_from,date_to,path=db.DB_PATH)
+                wages=float(wage_summary['totals']['kayak_paid'])
                 owner_base=round(gross-refunds-wages,2)
                 operating_result=round(owner_base-direct,2)
                 section("إيرادات الكاياك — جميع وسائل التحصيل")
@@ -8559,9 +9873,8 @@ class AcademyWindow(tk.Tk):
                 line("المردودات",refunds)
                 total("صافي الإيراد قبل ريت الكباتن",gross-refunds)
                 section("ريت الكباتن وتكلفة النشاط")
-                line("ريت الكباتن التشغيلي للإحصاء فقط — لا يدخل كمصروف",accrued)
-                line("أجور الكاياك المصروفة نقدًا (وفق تاريخ الصرف)",legacy)
-                total("إجمالي ريت الكباتن التشغيلي المسجل",wages)
+                line("ريت التشغيل المسجل ضمن أجور الكاياك المدفوعة فوراً",accrued)
+                total("إجمالي أجور الكاياك المدفوعة فعلياً دون تكرار",wages)
                 total("صافي الإيراد بعد خصم ريت الكباتن — أساس تسوية الملاك",owner_base)
                 line("مصروفات التشغيل المباشرة الأخرى",direct)
                 total("صافي نتيجة نشاط الكاياك بعد المصروفات المباشرة",operating_result)
@@ -8586,10 +9899,15 @@ class AcademyWindow(tk.Tk):
             elif scope_name=="تقرير التجديف":
                 data=db.rowing_net_revenue_report(date_from,date_to)
                 section("إيرادات التجديف")
-                line("إيرادات السيشن",data["session_revenue"])
-                line("إيرادات الاشتراكات",data["subscription_revenue"])
-                total("إجمالي إيرادات التجديف",data["gross_revenue"])
-                section("مصروفات التجديف وأجور الكباتن المصروفة")
+                line("إيرادات السيشنات المباشرة",data["direct_session_revenue"])
+                line("مبيعات خطط الحصة الواحدة — تصنف حصصًا منفردة",data["single_session_sales_revenue"])
+                total("إجمالي إيرادات الحصص المنفردة",data["session_revenue"])
+                line("إيرادات الاشتراكات متعددة الحصص فقط",data["subscription_revenue"])
+                total("إجمالي إيرادات نشاط التجديف — منفردة + متعددة الحصص",data["gross_revenue"])
+                section("خصم أجور كباتن التجديف الشهرية المدفوعة")
+                total("إجمالي أجور كباتن التجديف الشهرية المصروفة",data["captain_wages_monthly_paid"])
+                total("صافي إيراد التجديف بعد خصم الأجور الشهرية",data["net_after_monthly_wages"])
+                section("مصروفات التشغيل المباشرة")
                 line("مصروفات تشغيل التجديف المباشرة",data["operating_expenses"])
                 line("مصروفات مشتركة غير موزعة (لا تدخل في صافي التجديف)",data["unallocated_expenses"])
                 line("ريت الكباتن التشغيلي للإحصاء فقط",data["captain_wages_accrued"])
@@ -8599,6 +9917,8 @@ class AcademyWindow(tk.Tk):
                 result_net=data["net_revenue"]
                 total("صافي نتيجة التجديف",result_net)
                 line("عدد السيشنات المكتملة",data["sessions_count"])
+                line("عدد مبيعات الحصة الواحدة",data["single_session_sales_count"])
+                line("عدد الاشتراكات متعددة الحصص",data["subscriptions_count"])
             else:
                 data=db.income_statement(date_from,date_to)
                 section("قائمة الدخل — القيود المرحلة بدفتر اليومية الموحد")
@@ -8606,9 +9926,22 @@ class AcademyWindow(tk.Tk):
                 line("مردودات وتخفيضات الإيرادات",data["total_contra_revenue"])
                 total("صافي الإيرادات",data["net_revenue"])
                 section("تفصيل الإيرادات حسب الحساب")
-                for item in data["revenues"]: line(f"{item['account_code']} — {item['account_name']}",item["balance"])
+                for item in data["revenues"]: line(item["account_name"],item["balance"])
+                section("تفصيل حساب 404 — الاشتراكات حسب اسم ونوع الاشتراك")
+                with self.conn() as c:
+                    plan_rows=c.execute("""SELECT sp.plan_name,sp.sessions_count,COUNT(ss.sale_id) sales_count,
+                        COALESCE(SUM(ss.amount),0) total_amount
+                        FROM subscription_sales ss JOIN subscription_plans sp USING(plan_id)
+                        WHERE date(ss.sale_date) BETWEEN date(?) AND date(?) AND sp.sessions_count>1
+                        GROUP BY sp.plan_id,sp.plan_name,sp.sessions_count ORDER BY sp.sessions_count,sp.plan_name""",
+                        (date_from,date_to)).fetchall()
+                if plan_rows:
+                    for plan in plan_rows:
+                        line(f"اشتراك: {plan['plan_name']} | عدد الجلسات: {plan['sessions_count']} | عدد المبيعات: {plan['sales_count']}",plan['total_amount'])
+                else:
+                    line("لا توجد مبيعات اشتراكات متعددة الجلسات خلال الفترة المحددة",0)
                 section("تفصيل المصروفات حسب الحساب")
-                for item in data["expenses"]: line(f"{item['account_code']} — {item['account_name']}",item["balance"])
+                for item in data["expenses"]: line(item["account_name"],item["balance"])
                 total("إجمالي المصروفات المرحلة",data["total_expenses"])
                 posting=db.expense_journal_posting_status(date_from,date_to)
                 total("مصروفات مسجلة لم يُعثر لها على قيد يومية مرحّل",posting["unposted_total"])
@@ -8627,10 +9960,24 @@ class AcademyWindow(tk.Tk):
                         ORDER BY m.main_category_name,sc.sub_category_name""",(date_from,date_to)).fetchall()
                 for item in category_rows:
                     line(f"{item['main_name']} ← {item['sub_name']} — عدد العمليات {item['operations']}",item["amount"])
+            # Keep a clearly visible final financial result as the last report row.
+            # Positive values are profit/surplus; negative values are loss/deficit.
+            financial_result_reports = {
+                "التقرير المجمع للإيرادات والمصروفات وصافي النتيجة", "ملخص الإدارة العليا اليومي",
+                "قائمة التدفقات النقدية",
+                "تقرير الكاياك", "تقرير التجديف",
+                "تقرير الإيرادات والمصروفات وصافي الربح/الخسارة",
+                "تقرير صافي إيرادات الكاياك النقدية", "تقرير صافي إيرادات التجديف النقدية",
+                "تقرير الكاياك اليومي", "تقرير التجديف اليومي", "تقرير اللنش اليومي",
+                "تقرير الإرغوميتر اليومي", "تقرير SUP اليومي", "تقرير اليوجا اليومي",
+            }
+            if scope_name in financial_result_reports:
+                final_label = "صافي الخسارة للفترة" if result_net < 0 else ("صافي الربح للفترة" if result_net > 0 else "صافي النتيجة للفترة")
+                rows.append((final_label, report_display_text(f"{result_net:,.2f} ج.م"), "total"))
             for idx,(label,value,kind) in enumerate(rows):
                 tag="section" if kind=="section" else "total" if kind=="total" else ("even" if idx%2 else "odd")
-                out.insert("","end",values=(label,value),tags=(tag,))
-            total_caption.configure(text="صافي الربح / الخسارة" if result_net<0 else "صافي النتيجة للفترة")
+                out.insert("","end",values=("" if kind=="section" else len(out.get_children())+1,label,value),tags=(tag,))
+            total_caption.configure(text="صافي الخسارة / العجز" if result_net<0 else ("صافي الربح / الفائض" if result_net>0 else "صافي النتيجة للفترة"))
             total_value.configure(text=f"{result_net:,.2f} ج.م",foreground="#A02020" if result_net<0 else "#14733C")
             out.yview_moveto(0)
 
@@ -8640,6 +9987,30 @@ class AcademyWindow(tk.Tk):
                 date_from_text, date_to_text = selected_report_range()
                 period_caption.set(f"الفترة المطلوبة: من {display_user_date(date_from_text)} إلى {display_user_date(date_to_text)}")
                 selected_name=report_scope.get()
+                if selected_name == "سجل السلف والمبالغ المقدمة":
+                    self.show_staff_advances_register()
+                    return
+                if selected_name == "تقرير تسويات ومخالصات العاملين":
+                    self.show_staff_settlement_center()
+                    return
+                if selected_name == "سجل صرف أجور كباتن الكاياك":
+                    self.show_paid_kayak_captain_wages()
+                    return
+                if selected_name=="تقرير أجور الكباتن خلال الفترة — كاياك وتجديف":
+                    self.show_captain_wage_balances(start.get(),end.get())
+                    return
+                if selected_name=="تقرير جميع الأجور والمرتبات والمصنعيات":
+                    self.show_all_wages_report(start.get(),end.get())
+                    return
+                if selected_name=="تقرير التحويلات بين الحسابات":
+                    self.show_transfers_report(date_from_text,date_to_text)
+                    return
+                if selected_name=="تقرير إيجار المراكب من الغير":
+                    self.show_external_boat_rental_report(date_from_text,date_to_text)
+                    return
+                if selected_name=="سجل أذون خروج المراكب والمعدات ومحاضر العودة":
+                    self.show_asset_exit_register()
+                    return
                 if selected_name=="الأستاذ العام لكل حساب":
                     self.show_general_ledger(date_from_text,date_to_text)
                     return
@@ -8675,7 +10046,7 @@ class AcademyWindow(tk.Tk):
                     setattr(self,"_monthly_register_start",start.get()); setattr(self,"_monthly_register_end",end.get())
                     self.show_monthly_activity_registry("KAYAKING" if selected_name.startswith("الكاياك") else "ROWING")
                     return
-                if selected_name in ("تقرير الكاياك","قائمة التدفقات النقدية","تقرير التجديف","تقرير إيرادات الكاياك كاملًا","تقرير إيرادات التجديف كاملًا","تقرير صافي إيرادات الكاياك النقدية","تقرير صافي إيرادات التجديف النقدية","تقرير الكاياك اليومي","تقرير التجديف اليومي","تقرير اللنش اليومي","تقرير الإرغوميتر اليومي","تقرير SUP اليومي","تقرير اليوجا اليومي","تقرير الإيرادات والمصروفات وصافي الربح/الخسارة","التقرير المجمع للإيرادات والمصروفات وصافي النتيجة"):
+                if selected_name in ("تقرير الكاياك","قائمة التدفقات النقدية","تقرير التجديف","تقرير إيرادات الكاياك كاملًا","تقرير إيرادات التجديف كاملًا","تقرير صافي إيرادات الكاياك النقدية","تقرير صافي إيرادات التجديف النقدية","مطابقة المتدربين مع الإيرادات والتحصيل","تقرير الكاياك اليومي","تقرير التجديف اليومي","تقرير اللنش اليومي","تقرير الإرغوميتر اليومي","تقرير SUP اليومي","تقرير اليوجا اليومي","تقرير الإيرادات والمصروفات وصافي الربح/الخسارة","التقرير المجمع للإيرادات والمصروفات وصافي النتيجة"):
                     render_financial_special_report(selected_name,date_from_text,date_to_text)
                     return
                 date_from=parse_user_date(date_from_text, "تاريخ البداية")
@@ -8706,11 +10077,13 @@ class AcademyWindow(tk.Tk):
                         COALESCE(SUM(r.total_amount),0) gross_amount
                         FROM activities a LEFT JOIN revenues r ON r.activity_id=a.activity_id AND r.revenue_date BETWEEN ? AND ?
                         GROUP BY a.activity_id,a.activity_name ORDER BY a.activity_id""",(date_from.isoformat(),date_to.isoformat())).fetchall()
-                    subscription_rows=c.execute("""SELECT payment_account_code,COALESCE(SUM(amount),0) amount
-                        FROM subscription_sales WHERE sale_date BETWEEN ? AND ? GROUP BY payment_account_code""",(date_from.isoformat(),date_to.isoformat())).fetchall()
-                    wage_rows=c.execute("""SELECT wage_type,COALESCE(SUM(amount),0) amount,COUNT(*) payment_count
-                        FROM captain_payments WHERE payment_date BETWEEN ? AND ? GROUP BY wage_type""",(date_from.isoformat(),date_to.isoformat())).fetchall()
-                    wage_total=sum(float(r['amount'] or 0) for r in wage_rows)
+                    subscription_rows=c.execute("""SELECT ss.payment_account_code,a.account_name,COALESCE(SUM(ss.amount),0) amount
+                        FROM subscription_sales ss LEFT JOIN accounts a ON a.account_code=ss.payment_account_code
+                        WHERE ss.sale_date BETWEEN ? AND ? GROUP BY ss.payment_account_code,a.account_name""",(date_from.isoformat(),date_to.isoformat())).fetchall()
+                    wage_rows=c.execute("""SELECT p.wage_type,COALESCE(SUM(p.amount),0) amount,COUNT(*) payment_count
+                        FROM captain_payments p WHERE p.payment_date BETWEEN ? AND ?
+                          AND NOT EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id)
+                        GROUP BY p.wage_type""",(date_from.isoformat(),date_to.isoformat())).fetchall()
                     expense_rows=c.execute("""SELECT COALESCE(m.main_category_name,'غير مصنف') main_name,
                         COALESCE(sc.sub_category_name,ec.category_name,'غير مصنف') sub_name,
                         SUM(e.amount) amount,COUNT(*) operations
@@ -8725,6 +10098,15 @@ class AcademyWindow(tk.Tk):
                         FROM subscription_sales ss LEFT JOIN subscription_plans sp USING(plan_id)
                         WHERE ss.sale_date BETWEEN ? AND ? ORDER BY ss.sale_date,ss.sale_id""",
                         (date_from.isoformat(),date_to.isoformat())).fetchall()
+                    subscription_plan_rows=c.execute("""SELECT sp.plan_id,sp.plan_name,sp.sessions_count,
+                        COUNT(ss.sale_id) sales_count,COALESCE(SUM(ss.amount),0) total_amount
+                        FROM subscription_sales ss JOIN subscription_plans sp USING(plan_id)
+                        WHERE date(ss.sale_date) BETWEEN date(?) AND date(?) AND sp.sessions_count>1
+                        GROUP BY sp.plan_id,sp.plan_name,sp.sessions_count ORDER BY sp.sessions_count,sp.plan_name""",
+                        (date_from.isoformat(),date_to.isoformat())).fetchall()
+                wage_summary=db.captain_wage_period_summary(date_from.isoformat(),date_to.isoformat())
+                wage_total=float(wage_summary["totals"]["paid_amount"])
+                wage_voucher_total=sum(float(r["amount"] or 0) for r in wage_rows)
                 lines=[f"التقرير المالي والتشغيلي للفترة من {date_from.strftime('%d-%m-%Y')} إلى {date_to.strftime('%d-%m-%Y')}","",
                     "تسويات أصحاب مراكب الكاياك الشهرية المعتمدة:",
                     f"إجمالي الاستحقاقات المعتمدة خلال الفترة: {owner_period_summary['total_due']:,.2f} ج.م",
@@ -8746,19 +10128,19 @@ class AcademyWindow(tk.Tk):
                 waffarha_total=sum(float(r['waffarha_amount'] or 0) for r in activity_rows)
                 lines += [f"إجمالي الأنشطة | نقدي {cash_total:,.2f} | بنك {bank_total:,.2f} | فودافون كاش {vodafone_total:,.2f} | وفرها {waffarha_total:,.2f}",
                     "", "الاشتراكات حسب حساب التحصيل:"]
-                lines += [f"حساب التحصيل {r['payment_account_code']}: {r['amount']:,.2f} ج.م" for r in subscription_rows]
+                lines += [f"حساب التحصيل {r['account_name'] or 'غير محدد'}: {r['amount']:,.2f} ج.م" for r in subscription_rows]
                 lines += ["", "تقرير إيرادات الاشتراكات المدفوعة:", "التاريخ | العميل | عدد الجلسات | طريقة الدفع | المبلغ"]
                 lines += [f"{display_user_date(r['sale_date'])} | {r['customer_name']} | {r['sessions_count']} | {r['payment_method']} | {float(r['amount'] or 0):,.2f} ج.م" for r in paid_subscription_rows]
                 lines += [f"إجمالي الاشتراكات المدفوعة: {sum(float(r['amount'] or 0) for r in paid_subscription_rows):,.2f} ج.م"]
                 lines += [f"مستحق وافرها حتى نهاية الفترة: {s['waffarha_outstanding']:,.2f} ج.م",
-                    f"إجمالي ما صُرف نقدًا للكباتن خلال الفترة: {wage_total:,.2f} ج.م",
-                    "تفصيل المدفوعات النقدية حسب نوع الأجر:"]
-                lines += [f"  {r['wage_type']}: {r['amount']:,.2f} (عدد عمليات الصرف: {r['payment_count']})" for r in wage_rows]
-                wage_summary=db.captain_wage_period_summary(date_from.isoformat(),date_to.isoformat())
-                lines += ["", "ملخص الريت التشغيلي والصرف النقدي (دون أرصدة مستحقة):",
-                    "النشاط | الكابتن | عدد العمليات | الريت التشغيلي | المصروف نقدًا"]
-                lines += [f"{r['activity']} | {r['captain_name']} | {r['operations']} | {r['accrued_amount']:,.2f} | {r['paid_amount']:,.2f}" for r in wage_summary['rows']]
-                lines += [f"إجمالي الريت التشغيلي: {wage_summary['totals']['accrued_amount']:,.2f} ج.م | إجمالي المصروف نقدًا: {wage_summary['totals']['paid_amount']:,.2f} ج.م"]
+                    f"إجمالي أجور الكباتن المصروفة وفق سياسة النشاط: {wage_total:,.2f} ج.م",
+                    f"منها ريت كاياك مدفوع فور التشغيل: {wage_summary['totals']['kayak_paid']:,.2f} ج.م",
+                    f"ومنها صرف أجور التجديف الشهري: {wage_summary['totals']['rowing_paid']:,.2f} ج.م",
+                    f"قيمة سندات الصرف المسجلة بجدول المدفوعات (للمراجعة فقط ولا تُضاف مرة ثانية): {wage_voucher_total:,.2f} ج.م",
+                    "تفصيل الأجور حسب النشاط والكابتن — الأرقام التالية إجمالي واحد دون تكرار:"]
+                lines += ["النشاط | الكابتن | عدد العمليات | الريت/الأجر المدفوع | المتبقي"]
+                lines += [f"{r['activity']} | {r['captain_name']} | {r['operations']} | {r['paid_amount']:,.2f} | {r['remaining_amount']:,.2f}" for r in wage_summary['rows']]
+                lines += [f"إجمالي أجور الكباتن المصروفة: {wage_total:,.2f} ج.م | رصيد أجور كاياك مستحق: 0.00 ج.م"]
                 lines += ["", "تفصيل المصروفات حسب التصنيف:"]
                 lines += [f"  {r['main_name']} ← {r['sub_name']} | {r['operations']} عملية: {r['amount']:,.2f} ج.م" for r in expense_rows]
                 lines += ["", "تفاصيل العملاء والاشتراكات:",
@@ -8767,16 +10149,20 @@ class AcademyWindow(tk.Tk):
                 lines += ["", "كشف كباتن التجديف (التشغيل والإحصاء):",
                     "الكابتن | عدد السيشنات | عدد الأفراد | دقائق التشغيل | ريت تشغيلي"]
                 lines += [f"الكابتن: {r['captain_name']} — السيشنات: {r['rowing_sessions']} — الأفراد: {r['rowing_people']} — دقائق التشغيل: {r['rowing_minutes']} — الريت التشغيلي: {r['rowing_accrued']:,.2f} ج.م" for r in details["rowing_captains"]]
-                lines += ["", "كشف كباتن الكاياك (الصرف اليومي):", "الكابتن | عدد عمليات الصرف | إجمالي المصروف"]
-                lines += [f"الكابتن: {r['captain_name']} — عمليات الصرف: {r['kayak_payments']} — إجمالي المصروف: {r['kayak_paid']:,.2f} ج.م" for r in details["kayak_captains"]]
+                lines += ["", "كشف كباتن الكاياك (ريت مدفوع فور التشغيل):", "الكابتن | عدد عمليات التشغيل المدفوعة فورًا | إجمالي الريت المصروف"]
+                lines += [f"الكابتن: {r['captain_name']} — عمليات التشغيل: {r['kayak_operations']} — إجمالي الريت المدفوع: {r['kayak_paid']:,.2f} ج.م" for r in details["kayak_captains"]]
                 lines += ["", "قائمة الدخل (القيود المرحلة فقط):",
                     f"إجمالي الإيرادات: {income['total_revenue']:,.2f}",
                     f"مردودات/تخفيضات الإيرادات: {income['total_contra_revenue']:,.2f}",
                     f"صافي الإيرادات: {income['net_revenue']:,.2f}",
                     "تفصيل الإيرادات:"]
-                lines += [f"{r['account_code']} — {r['account_name']}: {r['balance']:,.2f} ج.م" for r in income['revenues']]
+                lines += [f"{r['account_name']}: {r['balance']:,.2f} ج.م" for r in income['revenues']]
+                lines += ["تفصيل حساب 404 — إيرادات الاشتراكات حسب اسم ونوع الخطة:"]
+                lines += [f"الخطة: {r['plan_name']} | عدد الجلسات: {r['sessions_count']} | عدد المبيعات: {r['sales_count']} | إجمالي الإيراد: {float(r['total_amount'] or 0):,.2f} ج.م" for r in subscription_plan_rows]
+                if not subscription_plan_rows:
+                    lines += ["لا توجد اشتراكات متعددة الجلسات مسجلة خلال الفترة المحددة."]
                 lines += ["تفصيل المصروفات:"]
-                lines += [f"{r['account_code']} — {r['account_name']}: {r['balance']:,.2f} ج.م" for r in income['expenses']]
+                lines += [f"{r['account_name']}: {r['balance']:,.2f} ج.م" for r in income['expenses']]
                 lines += [f"إجمالي المصروفات: {income['total_expenses']:,.2f}",
                     f"صافي ربح/خسارة الفترة: {income['net_profit']:,.2f}",
                     "", "المركز المالي التراكمي حتى نهاية الفترة:",
@@ -8800,7 +10186,7 @@ class AcademyWindow(tk.Tk):
                     f"مصروفات مصدرية بلا قيد يومية مرحّل: {expense_posting['count']} عملية بقيمة {expense_posting['unposted_total']:,.2f} ج.م",
                     "", "مطابقة وسائل التحصيل مع دفتر اليومية (صافي الحركة – القيود المرحلة فقط):",
                     "الحساب | حركة السجلات التشغيلية | حركة اليومية المرحلة | الفرق | الحالة"]
-                lines += [f"{r['account_code']} — {r['account_name']}: حركة السجلات {r['source_net']:,.2f} ج.م؛ حركة اليومية {r['posted_net']:,.2f} ج.م؛ الفرق {r['difference']:,.2f} ج.م؛ الحالة: {r['status']}" for r in reconciliation]
+                lines += [f"{r['account_name']}: حركة السجلات {r['source_net']:,.2f} ج.م؛ حركة اليومية {r['posted_net']:,.2f} ج.م؛ الفرق {r['difference']:,.2f} ج.م؛ الحالة: {r['status']}" for r in reconciliation]
                 lines += ["", "مطابقة التحويلات المالية مع دفتر اليومية:", f"عدد التحويلات: {transfer_reconciliation['total']} | مطابق: {transfer_reconciliation['matched']} | يحتاج مراجعة: {transfer_reconciliation['mismatched']}"]
                 lines += [f"تحويل رقم {r['transfer_id']} بتاريخ {r['transfer_date']} بمبلغ {r['amount']:,.2f}: {r['status']} {r['issues']}" for r in transfer_reconciliation['transfers'] if r['status'] != "مطابق"]
                 lines += ["", "مراجعة سلامة النظام المحاسبي (قراءة فقط):",
@@ -8811,8 +10197,18 @@ class AcademyWindow(tk.Tk):
                     f"مخالفات العلاقات: {len(integrity_review['foreign_key_violations'])}",
                     f"الحالة العامة: {'سليم مبدئيًا' if integrity_review['ok'] else 'يتطلب مراجعة'}"]
                 lines += ["ملاحظة: التقرير للقراءة فقط ولا ينشئ أو يعدل أي قيد.", "", "ميزان المراجعة:"]
-                lines += [f"{x['account_code']} — {x['account_name']}: مدين {x['debit']:,.2f} ج.م؛ دائن {x['credit']:,.2f} ج.م" for x in tb]
+                lines += [f"{x['account_name']}: مدين {x['debit']:,.2f} ج.م؛ دائن {x['credit']:,.2f} ج.م" for x in tb]
+                lines += ["", "الإجمالي الختامي للتقرير:",
+                    f"إجمالي الإيرادات المسجلة: {income['total_revenue']:,.2f} ج.م",
+                    f"إجمالي مردودات وتخفيضات الإيرادات: {income['total_contra_revenue']:,.2f} ج.م",
+                    f"صافي الإيرادات: {income['net_revenue']:,.2f} ج.م",
+                    f"إجمالي المصروفات المرحلة: {income['total_expenses']:,.2f} ج.م",
+                    f"صافي ربح/خسارة الفترة: {income['net_profit']:,.2f} ج.م",
+                    f"إجمالي مدين ميزان المراجعة: {debit:,.2f} ج.م",
+                    f"إجمالي دائن ميزان المراجعة: {credit:,.2f} ج.م",
+                    f"فرق ميزان المراجعة: {debit-credit:,.2f} ج.م"]
                 out.delete(*out.get_children())
+                out._oarsail_raw_values={}
                 row_index=0
                 section_titles={"تقرير صافي إيرادات الكاياك (الفترة المحددة):","ملخص الإيرادات والمصروفات للفترة المحددة:","تفصيل الإيرادات حسب النشاط وطريقة التحصيل:","الاشتراكات حسب حساب التحصيل:","تقرير إيرادات الاشتراكات المدفوعة:","تفصيل الأجور المسجلة حسب النوع:","تفصيل المصروفات حسب التصنيف:","تفاصيل العملاء والاشتراكات:","كشف كباتن التجديف (التشغيل والإحصاء):","كشف كباتن الكاياك (الصرف اليومي):","قائمة الدخل (القيود المرحلة فقط):","تفصيل الإيرادات:","تفصيل المصروفات:","المركز المالي التراكمي حتى نهاية الفترة:","مراجعة دفتر اليومية (القيود المرحلة فقط):","مطابقة وسائل التحصيل مع دفتر اليومية (صافي الحركة – القيود المرحلة فقط):","مراجعة سلامة النظام المحاسبي (قراءة فقط):","ميزان المراجعة:"}
                 scope_categories={
@@ -8874,7 +10270,7 @@ class AcademyWindow(tk.Tk):
                 selected_scope=scope_categories.get(report_scope.get(),"all")
                 active_scope="finance"
                 for line in lines:
-                    item=str(line).strip()
+                    item=report_display_text(line).strip()
                     if not item:
                         continue
                     if item in section_categories:
@@ -8882,17 +10278,21 @@ class AcademyWindow(tk.Tk):
                     if selected_scope != "all" and active_scope != selected_scope and not item.startswith("التقرير المالي والتشغيلي للفترة"):
                         continue
                     if item in section_titles or item.startswith("التقرير المالي والتشغيلي للفترة"):
-                        out.insert("","end",values=(item,""),tags=("section",))
+                        out.insert("","end",values=("",item,""),tags=("section",))
                         continue
                     if ": " in item:
                         label,value=item.split(": ",1)
                     else:
                         label,value=item,""
                     tag="even" if row_index % 2 else "odd"
-                    out.insert("","end",values=(label,value),tags=(tag,))
+                    out.insert("","end",values=(len(out.get_children())+1,label,value),tags=(tag,))
                     row_index+=1
-                total_value.configure(text=f"{float(s['net'] or 0):,.2f} ج.م")
+                net_value = float(s['net'] or 0)
+                net_label = "صافي الخسارة للفترة" if net_value < 0 else ("صافي الربح للفترة" if net_value > 0 else "صافي النتيجة للفترة")
+                out.insert("","end",values=(len(out.get_children())+1,net_label,f"{net_value:,.2f} ج.م"),tags=("total",))
+                total_value.configure(text=f"{net_value:,.2f} ج.م",foreground="#A02020" if net_value < 0 else "#14733C")
                 out.yview_moveto(0)
+                apply_rtl_widget_tree(out)
             except Exception as e:messagebox.showerror("خطأ في التقرير",str(e))
 
         # Every selector choice must dispatch to its own report route. Waffarha
@@ -8900,6 +10300,8 @@ class AcademyWindow(tk.Tk):
         def on_report_scope_selected(_event=None):
             if report_scope.get() == "تقرير وفرها – الخدمات والعمولات والتحصيلات":
                 self.show_waffarha_receivables_report(start.get(), end.get())
+            elif report_scope.get() == "تقرير أجور الكباتن خلال الفترة — كاياك وتجديف":
+                self.show_captain_wage_balances(start.get(),end.get())
             else:
                 run()
 
@@ -8913,6 +10315,18 @@ class AcademyWindow(tk.Tk):
             if report_scope.get() == "تقرير وفرها – الخدمات والعمولات والتحصيلات":
                 self.show_waffarha_receivables_report(start.get(), end.get())
                 return
+            if report_scope.get() == "تقرير أجور الكباتن خلال الفترة — كاياك وتجديف":
+                self.show_captain_wage_balances(start.get(),end.get())
+                return
+            if report_scope.get() == "تقرير جميع الأجور والمرتبات والمصنعيات":
+                self.show_all_wages_report(start.get(),end.get())
+                return
+            if report_scope.get() == "سجل السلف والمبالغ المقدمة":
+                self.show_staff_advances_register(); return
+            if report_scope.get() == "تقرير تسويات ومخالصات العاملين":
+                self.show_staff_settlement_center(); return
+            if report_scope.get() == "سجل صرف أجور كباتن الكاياك":
+                self.show_paid_kayak_captain_wages(); return
             run()
             if report_scope.get() in ("الأستاذ العام لكل حساب","ميزان مراجعة تفصيلي بالأرصدة",
                                       "قائمة الدخل","قائمة المركز المالي","قائمة التدفقات النقدية","تقرير التغيرات في حقوق الملكية",
@@ -8932,6 +10346,18 @@ class AcademyWindow(tk.Tk):
             if report_scope.get() == "تقرير وفرها – الخدمات والعمولات والتحصيلات":
                 self.show_waffarha_receivables_report(start.get(), end.get())
                 return
+            if report_scope.get() == "تقرير أجور الكباتن خلال الفترة — كاياك وتجديف":
+                self.show_captain_wage_balances(start.get(),end.get())
+                return
+            if report_scope.get() == "تقرير جميع الأجور والمرتبات والمصنعيات":
+                self.show_all_wages_report(start.get(),end.get())
+                return
+            if report_scope.get() == "سجل السلف والمبالغ المقدمة":
+                self.show_staff_advances_register(); return
+            if report_scope.get() == "تقرير تسويات ومخالصات العاملين":
+                self.show_staff_settlement_center(); return
+            if report_scope.get() == "سجل صرف أجور كباتن الكاياك":
+                self.show_paid_kayak_captain_wages(); return
             run()
             if report_scope.get() in ("الأستاذ العام لكل حساب","ميزان مراجعة تفصيلي بالأرصدة",
                                       "قائمة الدخل","قائمة المركز المالي","قائمة التدفقات النقدية","تقرير التغيرات في حقوق الملكية",
@@ -9086,7 +10512,7 @@ class AcademyWindow(tk.Tk):
                         f"{r['collected_amount']:,.2f}",f"{r['remaining_amount']:,.2f}",r["last_collection_date"] or "—"))
                 for r in report["collections"]:
                     collection_tree.insert("","end",values=(r["collection_date"],r["reference"],r["source_type"],
-                        f"{r['amount']:,.2f}",r["bank_account_code"]))
+                        f"{r['amount']:,.2f}",report_display_text(r["bank_account_code"])))
                 for key,var in summary_vars.items(): var.set(f"{report[key]:,.2f} ج.م")
                 summary_tree.delete(*summary_tree.get_children())
                 summary_labels=(("opening_balance","رصيد أول المدة"),("gross_services","إجمالي الخدمات"),("commission","إجمالي العمولة"),("net_receivable","صافي المستحق"),("collected","إجمالي التحصيلات"),("outstanding","الرصيد المتبقي"))
@@ -9149,22 +10575,22 @@ class AcademyWindow(tk.Tk):
         ttk.Entry(filters, textvariable=end_var, width=14, justify="center").pack(side="right", padx=4)
 
         columns_by_report = {
-            "قائمة الدخل": ("section", "code", "account", "amount"),
-            "قائمة المركز المالي": ("section", "code", "account", "amount"),
+            "قائمة الدخل": ("section", "account", "amount"),
+            "قائمة المركز المالي": ("section", "account", "amount"),
             "قائمة التدفقات النقدية": ("section", "date", "journal", "description", "inflow", "outflow", "net"),
-            "تقرير التغيرات في حقوق الملكية": ("section", "code", "account", "opening", "credits", "debits", "closing"),
+            "تقرير التغيرات في حقوق الملكية": ("section", "account", "opening", "credits", "debits", "closing"),
         }
         headings_by_report = {
-            "قائمة الدخل": {"section": "البند", "code": "كود الحساب", "account": "الحساب", "amount": "المبلغ بالجنيه"},
-            "قائمة المركز المالي": {"section": "التصنيف", "code": "كود الحساب", "account": "الحساب", "amount": "الرصيد حتى التاريخ"},
+            "قائمة الدخل": {"section": "البند", "account": "الحساب", "amount": "المبلغ بالجنيه"},
+            "قائمة المركز المالي": {"section": "التصنيف", "account": "الحساب", "amount": "الرصيد حتى التاريخ"},
             "قائمة التدفقات النقدية": {"section": "التصنيف", "date": "التاريخ", "journal": "رقم القيد", "description": "البيان", "inflow": "داخل", "outflow": "خارج", "net": "الصافي"},
-            "تقرير التغيرات في حقوق الملكية": {"section": "التصنيف", "code": "كود الحساب", "account": "حساب حقوق الملكية", "opening": "أول المدة", "credits": "إضافات / دائن", "debits": "مسحوبات / مدين", "closing": "آخر المدة"},
+            "تقرير التغيرات في حقوق الملكية": {"section": "التصنيف", "account": "حساب حقوق الملكية", "opening": "أول المدة", "credits": "إضافات / دائن", "debits": "مسحوبات / مدين", "closing": "آخر المدة"},
         }
         widths_by_report = {
-            "قائمة الدخل": {"section": 180, "code": 110, "account": 570, "amount": 180},
-            "قائمة المركز المالي": {"section": 180, "code": 110, "account": 570, "amount": 180},
+            "قائمة الدخل": {"section": 180, "account": 680, "amount": 180},
+            "قائمة المركز المالي": {"section": 180, "account": 680, "amount": 180},
             "قائمة التدفقات النقدية": {"section": 150, "date": 105, "journal": 90, "description": 440, "inflow": 130, "outflow": 130, "net": 130},
-            "تقرير التغيرات في حقوق الملكية": {"section": 150, "code": 110, "account": 330, "opening": 145, "credits": 145, "debits": 145, "closing": 145},
+            "تقرير التغيرات في حقوق الملكية": {"section": 150, "account": 440, "opening": 145, "credits": 145, "debits": 145, "closing": 145},
         }
         columns = columns_by_report[report_name]
         table_shell = ttk.Frame(win, padding=(10, 4))
@@ -9228,7 +10654,7 @@ class AcademyWindow(tk.Tk):
 
                 def account_line(group, row, amount):
                     nonlocal idx
-                    values = (group, row["account_code"], row["account_name"], money(amount))
+                    values = (group, row["account_name"], money(amount))
                     add_row(values, "even" if idx % 2 == 0 else "odd", account_code=row["account_code"])
                     idx += 1
 
@@ -9249,7 +10675,7 @@ class AcademyWindow(tk.Tk):
                                          ("صافي الإيرادات", data["net_revenue"]),
                                          ("إجمالي المصروفات", data["total_expenses"]),
                                          ("صافي الربح / الخسارة", data["net_profit"])):
-                        add_row(("إجمالي", "", label, money(value)), "total")
+                        add_row(("إجمالي", label, money(value)), "total")
                     summary_var.set(f"قائمة الدخل من {display_user_date(start_date)} إلى {display_user_date(end_date)} | صافي الإيرادات: {money(data['net_revenue'])} | المصروفات: {money(data['total_expenses'])} | النتيجة: {money(data['net_profit'])} جنيه")
                     note_var.set("تُعرض الحسابات ذات طبيعة الإيراد والمردودات والمصروفات كلٌ في سطر مستقل، اعتماداً على القيود المرحلة فقط.")
                 elif report_name == "قائمة المركز المالي":
@@ -9263,7 +10689,7 @@ class AcademyWindow(tk.Tk):
                     section("حقوق الملكية")
                     for row in data["equity"]:
                         account_line("حقوق ملكية", row, row["balance"])
-                    add_row(("حقوق ملكية", "", "نتيجة الفترة منذ بداية النظام — غير مقفلة", money(data["period_profit"])), "warning")
+                    add_row(("حقوق ملكية", "نتيجة الفترة منذ بداية النظام — غير مقفلة", money(data["period_profit"])), "warning")
                     section("ملخص المركز المالي")
                     for label, value in (("إجمالي الأصول", data["total_assets"]),
                                          ("إجمالي الالتزامات", data["total_liabilities"]),
@@ -9271,7 +10697,7 @@ class AcademyWindow(tk.Tk):
                                          ("نتيجة الفترة غير المقفلة", data["period_profit"]),
                                          ("إجمالي الالتزامات وحقوق الملكية", data["total_liabilities_equity"]),
                                          ("فرق المركز المالي", data["difference"])):
-                        add_row(("إجمالي", "", label, money(value)), "total" if label != "فرق المركز المالي" else ("total" if abs(data["difference"]) <= 0.009 else "warning"))
+                        add_row(("إجمالي", label, money(value)), "total" if label != "فرق المركز المالي" else ("total" if abs(data["difference"]) <= 0.009 else "warning"))
                     summary_var.set(f"المركز المالي كما في {display_user_date(end_date)} | الأصول: {money(data['total_assets'])} | الالتزامات وحقوق الملكية: {money(data['total_liabilities_equity'])} | الفرق: {money(data['difference'])} جنيه")
                     note_var.set("المركز المالي تراكمي حتى التاريخ المحدد. نتيجة الفترة معروضة منفصلة لأنها لم تُقفل تلقائياً في الأرباح المحتجزة؛ لا تعتمد القائمة قبل إدخال الأرصدة الافتتاحية والتحقق من فرق المركز.")
                 elif report_name == "قائمة التدفقات النقدية":
@@ -9297,7 +10723,7 @@ class AcademyWindow(tk.Tk):
                     data = db.equity_changes_report(start_date, end_date)
                     section("حركة كل حساب من حسابات حقوق الملكية")
                     for row in data["rows"]:
-                        add_row(("حقوق ملكية", row["account_code"], row["account_name"], money(row["opening_balance"]), money(row["contributions_and_credits"]), money(row["drawings_and_debits"]), money(row["closing_balance"])), "even" if idx % 2 == 0 else "odd", account_code=row["account_code"])
+                        add_row(("حقوق ملكية", row["account_name"], money(row["opening_balance"]), money(row["contributions_and_credits"]), money(row["drawings_and_debits"]), money(row["closing_balance"])), "even" if idx % 2 == 0 else "odd", account_code=row["account_code"])
                         idx += 1
                     section("ملخص التغيرات في حقوق الملكية")
                     for label, value in (("حقوق الملكية أول المدة", data["opening_equity"]),
@@ -9305,7 +10731,7 @@ class AcademyWindow(tk.Tk):
                                          ("مسحوبات وحركات مدينة خلال الفترة", data["period_debits"]),
                                          ("ربح / خسارة الفترة", data["period_profit"]),
                                          ("حقوق الملكية مع نتيجة الفترة", data["closing_equity_with_profit"])):
-                        add_row(("إجمالي", "", label, money(value), "", "", ""), "total")
+                        add_row(("إجمالي", label, money(value), "", "", ""), "total")
                     summary_var.set(f"التغيرات في حقوق الملكية من {display_user_date(start_date)} إلى {display_user_date(end_date)} | رصيد الإقفال مع نتيجة الفترة: {money(data['closing_equity_with_profit'])} جنيه")
                     note_var.set(data["note"])
                 current.update(data=data, start=start_date, end=end_date)
@@ -9364,9 +10790,23 @@ class AcademyWindow(tk.Tk):
             nonlocal tree
             for child in tree_frame.winfo_children():
                 child.destroy()
+            source_columns=list(columns); source_headings=list(headings); source_widths=list(widths)
+            visible_indices=[i for i,(col,title) in enumerate(zip(source_columns,source_headings))
+                if str(col).casefold() not in {"account_code","asset_code","item_code","code","account_id"} and "كود" not in str(title)]
+            columns=tuple(source_columns[i] for i in visible_indices)
+            headings=tuple(source_headings[i] for i in visible_indices)
+            widths=tuple(source_widths[i] for i in visible_indices)
             tree=ttk.Treeview(tree_frame,columns=columns,show="headings",height=20)
             for col,title,width in zip(columns,headings,widths):
-                tree.heading(col,text=title); tree.column(col,width=width,anchor="center",stretch=True)
+                clean_title=report_display_text(title).replace("كود الحساب","الحساب").replace("الكود","البيان")
+                tree.heading(col,text=clean_title); tree.column(col,width=width,anchor="center",stretch=True)
+            _original_insert=tree.insert
+            def _report_safe_insert(parent,index,iid=None,**kwargs):
+                if "values" in kwargs:
+                    source_values=tuple(kwargs["values"])
+                    kwargs["values"]=tuple(report_display_text(source_values[i]) for i in visible_indices if i<len(source_values))
+                return _original_insert(parent,index,iid,**kwargs)
+            tree.insert=_report_safe_insert
             sy=ttk.Scrollbar(tree_frame,orient="vertical",command=tree.yview); sx=ttk.Scrollbar(tree_frame,orient="horizontal",command=tree.xview)
             tree.configure(yscrollcommand=sy.set,xscrollcommand=sx.set)
             tree.grid(row=0,column=0,sticky="nsew"); sy.grid(row=0,column=1,sticky="ns"); sx.grid(row=1,column=0,sticky="ew")
@@ -9384,21 +10824,28 @@ class AcademyWindow(tk.Tk):
         def refresh():
             if report_name=="تقرير التغيرات في حقوق الملكية":
                 r=db.equity_changes_report(date_from,date_to)
-                make_tree(("code","name","opening","credit","debit","closing"),
-                    ("كود الحساب","حساب حقوق الملكية","رصيد أول المدة","إضافات / دائن","مسحوبات / مدين","رصيد آخر المدة"),(100,260,150,150,150,160))
-                for x in r["rows"]: tree.insert("","end",values=(x["account_code"],x["account_name"],f'{x["opening_balance"]:,.2f}',f'{x["contributions_and_credits"]:,.2f}',f'{x["drawings_and_debits"]:,.2f}',f'{x["closing_balance"]:,.2f}'))
+                make_tree(("name","opening","credit","debit","closing"),
+                    ("حساب حقوق الملكية","رصيد أول المدة","إضافات / دائن","مسحوبات / مدين","رصيد آخر المدة"),(300,150,150,150,160))
+                for x in r["rows"]: tree.insert("","end",values=(x["account_name"],f'{x["opening_balance"]:,.2f}',f'{x["contributions_and_credits"]:,.2f}',f'{x["drawings_and_debits"]:,.2f}',f'{x["closing_balance"]:,.2f}'))
                 summary.set(f'حقوق الملكية أول المدة: {r["opening_equity"]:,.2f} | حركة دائنة: {r["period_credits"]:,.2f} | حركة مدينة: {r["period_debits"]:,.2f} | ربح / خسارة الفترة: {r["period_profit"]:,.2f} | حقوق الملكية مع نتيجة الفترة: {r["closing_equity_with_profit"]:,.2f} — {r["note"]}')
             elif report_name=="سجل وإهلاك الأصول الثابتة":
                 r=db.fixed_asset_depreciation_report(date_from,date_to)
-                make_tree(("code","name","acq","cost","life","monthly","period","accum","nbv","status"),
-                    ("الكود","الأصل","تاريخ الاقتناء","التكلفة","العمر/شهر","الإهلاك الشهري","إهلاك الفترة","مجمع الإهلاك المحسوب","صافي القيمة الدفترية","الحالة"),(90,190,110,110,90,110,110,140,140,150))
-                for x in r["rows"]: tree.insert("","end",values=(x.get("asset_code") or x["asset_id"],x["asset_name"],x.get("acquisition_date") or "—",f'{float(x.get("acquisition_cost") or 0):,.2f}',x.get("useful_life_months") or "—",f'{float(x.get("monthly_depreciation",0) or 0):,.2f}',f'{x.get("period_depreciation",0):,.2f}',f'{x.get("accumulated_depreciation",0):,.2f}',f'{x.get("net_book_value",0):,.2f}',x["status"]))
+                make_tree(("name","acq","quantity","unit_cost","cost","life","monthly","period","accum","nbv","status"),
+                    ("الأصل / المعدة","تاريخ الاقتناء","العدد","سعر الوحدة","إجمالي التكلفة","العمر/شهر","الإهلاك الشهري","إهلاك الفترة","مجمع الإهلاك المحسوب","صافي القيمة الدفترية","الحالة"),(210,110,75,105,120,90,110,110,140,140,150))
+                for x in r["rows"]:
+                    qty=float(x.get("quantity") or 0)
+                    unit_cost=(float(x.get("acquisition_cost") or 0)/qty) if qty>0 else None
+                    tree.insert("","end",values=(x["asset_name"],x.get("acquisition_date") or "—",
+                        qty if qty>0 else "غير محدد",f"{unit_cost:,.2f}" if unit_cost is not None else "غير متاح",
+                        f'{float(x.get("acquisition_cost") or 0):,.2f}',x.get("useful_life_months") or "—",
+                        f'{float(x.get("monthly_depreciation",0) or 0):,.2f}',f'{x.get("period_depreciation",0):,.2f}',
+                        f'{x.get("accumulated_depreciation",0):,.2f}',f'{x.get("net_book_value",0):,.2f}',x["status"]))
                 summary.set(f'إهلاك الفترة للأصول المرتبطة بقيود اقتناء: {r["total_period_depreciation"]:,.2f} | مجمع الإهلاك: {r["total_accumulated_depreciation"]:,.2f} | صافي القيمة الدفترية: {r["total_net_book_value"]:,.2f} | أصول بلا ربط اقتناء: {r.get("unlinked_asset_count",0)} بقيمة {r.get("unlinked_asset_cost",0):,.2f} | أصول ناقصة البيانات: {r["incomplete_count"]}. {r["note"]}')
             elif report_name=="حركة وتقييم المخزون":
                 r=db.inventory_valuation_report(date_from,date_to)
-                make_tree(("id","name","qty","unit","avg","value","count","status"),
-                    ("رقم الصنف","اسم الصنف","الرصيد الكمي","الوحدة","متوسط تكلفة الوحدة","قيمة المخزون","حركات الفترة","حالة التقييم"),(90,240,120,90,150,150,120,180))
-                for x in r["rows"]: tree.insert("","end",values=(x["equipment_id"],x["equipment_name"],x["quantity"],x["unit"],f'{x["average_unit_cost"]:,.2f}',f'{x["stock_value"]:,.2f}',x["movement_count"],x["status"]))
+                make_tree(("name","qty","unit","avg","value","count","status"),
+                    ("اسم الصنف","الرصيد الكمي","الوحدة","متوسط تكلفة الوحدة","قيمة المخزون","حركات الفترة","حالة التقييم"),(260,120,90,150,150,120,180))
+                for x in r["rows"]: tree.insert("","end",values=(x["equipment_name"],x["quantity"],x["unit"],f'{x["average_unit_cost"]:,.2f}',f'{x["stock_value"]:,.2f}',x["movement_count"],x["status"]))
                 summary.set(f'إجمالي الكميات: {r["total_quantity"]:,.2f} | قيمة المخزون المقيمة: {r["total_stock_value"]:,.2f} ج.م | أصناف بلا تكلفة افتتاحية: {len(r["items_missing_cost"])}. {r["note"]}')
             elif report_name=="تقرير ضريبة القيمة المضافة":
                 r=db.vat_summary_report(date_from,date_to)
@@ -9408,22 +10855,23 @@ class AcademyWindow(tk.Tk):
                 summary.set(f'ضريبة المخرجات: {r["output_tax"]:,.2f} | ضريبة المدخلات: {r["input_tax"]:,.2f} | صافي الضريبة: {r["net_tax_payable"]:,.2f}. {r["note"]}')
             elif report_name=="أعمار الدائنين حسب تاريخ الاستحقاق":
                 r=db.accounts_payable_aging_report(date_to)
-                make_tree(("name","code","current","d30","d60","d90","over90","total"),
-                    ("اسم الدائن","كود الحساب","غير مستحق","1-30 يوم","31-60 يوم","61-90 يوم","أكثر من 90","الإجمالي"),(220,110,130,130,130,130,140,150))
-                for x in r["rows"]: tree.insert("","end",values=(x["party_name"],x["account_code"],f'{x["غير مستحق"]:,.2f}',f'{x["1-30 يومًا"]:,.2f}',f'{x["31-60 يومًا"]:,.2f}',f'{x["61-90 يومًا"]:,.2f}',f'{x["أكثر من 90 يومًا"]:,.2f}',f'{x["total_due"]:,.2f}'))
+                make_tree(("name","current","d30","d60","d90","over90","total"),
+                    ("اسم الدائن","غير مستحق","1-30 يوم","31-60 يوم","61-90 يوم","أكثر من 90","الإجمالي"),(240,130,130,130,130,140,150))
+                for x in r["rows"]: tree.insert("","end",values=(x["party_name"],f'{x["غير مستحق"]:,.2f}',f'{x["1-30 يومًا"]:,.2f}',f'{x["31-60 يومًا"]:,.2f}',f'{x["61-90 يومًا"]:,.2f}',f'{x["أكثر من 90 يومًا"]:,.2f}',f'{x["total_due"]:,.2f}'))
                 summary.set(f'إجمالي المستحقات القائمة حتى {date_to}: {r["total_due"]:,.2f} ج.م. {r["note"]}')
             elif report_name=="المطابقة البنكية التفصيلية":
                 with self.conn() as c: banks=[dict(x) for x in c.execute("SELECT account_code,account_name FROM accounts WHERE account_type='ASSET' AND account_code IN ('102','103') AND is_active=1 ORDER BY account_code")]
                 if not banks:
                     make_tree(("msg",),("البيان",),(900,)); tree.insert("","end",values=("لا توجد حسابات بنكية مهيأة.",)); summary.set("أضف حساب البنك ودليل الحركة أولاً."); return
-                labels=[f'{x["account_code"]} - {x["account_name"]}' for x in banks]
+                labels=[x["account_name"] for x in banks]
+                bank_code_by_label={x["account_name"]:x["account_code"] for x in banks}
                 if not hasattr(win,"_bank_choice"):
                     win._bank_choice=tk.StringVar(value=labels[0]); ttk.Label(toolbar,text="حساب البنك:").pack(side="right"); ttk.Combobox(toolbar,textvariable=win._bank_choice,values=labels,state="readonly",width=32).pack(side="right",padx=4)
                     def import_csv():
                         fpath=filedialog.askopenfilename(parent=win,title="اختيار كشف البنك CSV",filetypes=[("CSV","*.csv"),("كل الملفات","*.*")])
                         if not fpath:return
                         try:
-                            code=win._bank_choice.get().split(" - ",1)[0]
+                            code=bank_code_by_label[win._bank_choice.get()]
                             result=db.import_bank_statement_csv(fpath,code,self.user["user_id"])
                             messagebox.showinfo("استيراد كشف البنك",f'تم استيراد {result["inserted"]} حركة وتجاوز {result["skipped_duplicates"]} مكرر.',parent=win); refresh()
                         except Exception as exc: messagebox.showerror("تعذر استيراد كشف البنك",str(exc),parent=win)
@@ -9550,7 +10998,7 @@ class AcademyWindow(tk.Tk):
             add_sheet("كباتن التجديف", ["الكابتن","عدد السيشنات","عدد الأفراد","دقائق التشغيل","الريت التشغيلي المسجل"],
                       [[r["captain_name"],r["rowing_sessions"],r["rowing_people"],r["rowing_minutes"],r["rowing_accrued"]] for r in details["rowing_captains"]])
             add_sheet("كباتن الكاياك", ["الكابتن","عدد عمليات الصرف","إجمالي المصروف"],
-                      [[r["captain_name"],r["kayak_payments"],r["kayak_paid"]] for r in details["kayak_captains"]])
+                      [[r["captain_name"],r["kayak_operations"],r["kayak_paid"]] for r in details["kayak_captains"]])
             add_sheet("المصروفات", ["البند الرئيسي","البند الفرعي","المبلغ","عدد العمليات"], [[r["main_name"],r["sub_name"],r["amount"],r["operations"]] for r in expenses])
             income_rows = []
             income_rows.append(["الإيرادات"])
@@ -9603,6 +11051,29 @@ class AcademyWindow(tk.Tk):
         with open(path,"w",newline="",encoding="utf-8-sig") as f:
             w=csv.DictWriter(f,fieldnames=["account_code","account_name","account_type","debit","credit"]);w.writeheader();w.writerows(rows)
         messagebox.showinfo("تم","تم تصدير ميزان المراجعة.")
+
+    def show_about_program(self):
+        """Show the approved developer credit and release identity."""
+        win = OarStandardToplevel(self)
+        win.title("حول البرنامج — OARSAIL PLATINUM 2026")
+        win.geometry("620x430")
+        win.resizable(False, False)
+        win.configure(bg="#DDF3FA")
+        tk.Label(win, text="OARSAIL PLATINUM 2026", bg="#073B70", fg="white",
+                 font=("Segoe UI", 20, "bold"), pady=18).pack(fill="x")
+        tk.Label(win, text="نظام الإدارة والتشغيل والمحاسبة للأكاديمية", bg="#DDF3FA",
+                 fg="#003E68", font=("Segoe UI", 13, "bold")).pack(pady=(24, 12))
+        tk.Label(win, text=f"الإصدار {APP_VERSION}  |  Stage {APP_STAGE}", bg="#DDF3FA",
+                 fg="#000000", font=("Segoe UI", 11, "bold")).pack(pady=5)
+        tk.Label(win, text="إعداد وتصميم وتطوير", bg="#DDF3FA", fg="#003E68",
+                 font=("Segoe UI", 13, "bold")).pack(pady=(22, 3))
+        tk.Label(win, text="محمد دياب", bg="#DDF3FA", fg="#000000",
+                 font=("Segoe UI", 16, "bold")).pack(pady=3)
+        tk.Label(win, text="01002306665   |   01108018138", bg="#DDF3FA", fg="#000000",
+                 font=("Segoe UI", 12, "bold")).pack(pady=5)
+        tk.Label(win, text="حقوق التصميم والتطوير محفوظة وفقاً للقوانين والاتفاقات ذات الصلة.",
+                 bg="#DDF3FA", fg="#334E60", font=("Segoe UI", 9)).pack(pady=(20, 10))
+        ttk.Button(win, text="إغلاق", command=win.destroy).pack(pady=10)
 
     def show_user_guide(self):
         """Display the Arabic operating guide included with the application."""
@@ -9783,10 +11254,10 @@ class AcademyWindow(tk.Tk):
     def manage_suppliers(self):
         if not self.can_write(): return
         fields=[("name","اسم المورد / الجهة","text",None,""),("phone","رقم الهاتف","text",None,""),
-                ("email","البريد الإلكتروني","text",None,""),("tax","الرقم الضريبي","text",None,""),
+                ("email","البريد الإلكتروني","text",None,""),("national_id","الرقم القومي (اختياري)","text",None,""),("tax","الرقم الضريبي","text",None,""),
                 ("address","العنوان","text",None,""),("notes","ملاحظات","memo",None,"")]
         def fn(v):
-            db.add_supplier({"supplier_name":v["name"],"phone":v["phone"],"email":v["email"],
+            db.add_supplier({"supplier_name":v["name"],"phone":v["phone"],"email":v["email"],"national_id":v["national_id"],
                 "tax_number":v["tax"],"address":v["address"],"notes":v["notes"]},self.user["user_id"])
         self.dialog("إضافة مورد جديد",fields,fn)
 
@@ -10129,13 +11600,13 @@ class AcademyWindow(tk.Tk):
 
     def manage_captains(self):
         if not self.can_write():return
-        fields=[("name","اسم الكابتن","text",None,""),("phone","رقم الهاتف","text",None,""),("email","البريد الإلكتروني","text",None,""),("whatsapp","موافقة استقبال رسائل واتساب","combo",["لا","نعم"],"لا")]
+        fields=[("name","اسم الكابتن","text",None,""),("phone","رقم الهاتف","text",None,""),("email","البريد الإلكتروني","text",None,""),("national_id","الرقم القومي (اختياري)","text",None,""),("whatsapp","موافقة استقبال رسائل واتساب","combo",["لا","نعم"],"لا")]
         def handler(v):
             if not v["name"].strip():
                 raise ValueError("اسم الكابتن مطلوب.")
             with self.conn() as c:
-                c.execute("INSERT INTO captains(captain_name,phone,email,whatsapp_opt_in,whatsapp_opt_in_at,is_active) VALUES(?,?,?,?,CASE WHEN ?=1 THEN CURRENT_TIMESTAMP ELSE NULL END,1)",
-                          (v["name"].strip(),v["phone"].strip(),v["email"].strip(),int(v["whatsapp"]=="نعم"),int(v["whatsapp"]=="نعم")))
+                c.execute("INSERT INTO captains(captain_name,phone,email,national_id,whatsapp_opt_in,whatsapp_opt_in_at,is_active) VALUES(?,?,?,?,?,CASE WHEN ?=1 THEN CURRENT_TIMESTAMP ELSE NULL END,1)",
+                          (v["name"].strip(),v["phone"].strip(),v["email"].strip(),v["national_id"].strip() or None,int(v["whatsapp"]=="نعم"),int(v["whatsapp"]=="نعم")))
                 security.audit(c,self.user["user_id"],"CREATE","captains",c.execute("SELECT last_insert_rowid()").fetchone()[0],
                               "إضافة كابتن جديد")
         self.dialog("إضافة كابتن جديد",fields,handler)
@@ -10161,11 +11632,11 @@ class AcademyWindow(tk.Tk):
             return
         fields=[("name","اسم الكابتن","text",None,row["captain_name"]),
                 ("phone","رقم الهاتف","text",None,row["phone"] or ""),("email","البريد الإلكتروني","text",None,row["email"] or ""),
-                ("whatsapp","موافقة استقبال رسائل واتساب","combo",["لا","نعم"],"نعم" if row["whatsapp_opt_in"] else "لا")]
+                ("national_id","الرقم القومي (اختياري)","text",None,row["national_id"] or ""),("whatsapp","موافقة استقبال رسائل واتساب","combo",["لا","نعم"],"نعم" if row["whatsapp_opt_in"] else "لا")]
         def handler(v):
             if not v["name"].strip():
                 raise ValueError("اسم الكابتن مطلوب.")
-            db.update_contact_profile("captains",captain_id,{"captain_name":v["name"].strip(),"phone":v["phone"].strip(),"email":v["email"].strip(),"whatsapp_opt_in":v["whatsapp"]=="نعم"},self.user["user_id"])
+            db.update_contact_profile("captains",captain_id,{"captain_name":v["name"].strip(),"phone":v["phone"].strip(),"email":v["email"].strip(),"national_id":v["national_id"].strip() or None,"whatsapp_opt_in":v["whatsapp"]=="نعم"},self.user["user_id"])
         self.dialog("تعديل بيانات الكابتن",fields,handler)
 
     def open_whatsapp_center(self):
@@ -10356,8 +11827,8 @@ class AcademyWindow(tk.Tk):
     def manage_accounts(self):
         if not self.authorize("settings","create"): return
         with self.conn() as c:
-            parents=[account_display_label(r["account_code"], r["account_name"]) for r in c.execute("SELECT account_code,account_name FROM accounts WHERE is_active=1 ORDER BY account_code")]
-            balance_accounts=[account_display_label(r["account_code"], r["account_name"]) for r in c.execute("SELECT account_code,account_name FROM accounts WHERE account_type IN ('EQUITY','LIABILITY') AND is_active=1 ORDER BY account_code")]
+            parents=[account_display_label(r["account_code"], r["account_name"]) for r in c.execute("SELECT account_code,account_name FROM accounts WHERE is_active=1 AND COALESCE(system_managed,0)=0 ORDER BY account_code")]
+            balance_accounts=[account_display_label(r["account_code"], r["account_name"]) for r in c.execute("SELECT account_code,account_name FROM accounts WHERE account_type IN ('EQUITY','LIABILITY') AND is_active=1 AND COALESCE(system_managed,0)=0 ORDER BY account_code")]
         account_types={"أصول":"ASSET","التزامات":"LIABILITY","حقوق ملكية":"EQUITY","إيرادات":"REVENUE","تخفيض الإيرادات":"CONTRA_REVENUE","مصروفات":"EXPENSE"}
         fields=[("code","كود الحساب","text",None,""),("name","اسم الحساب / العميل / الجهة","text",None,""),
                 ("type","نوع الحساب","combo",list(account_types),"التزامات"),
@@ -10370,7 +11841,7 @@ class AcademyWindow(tk.Tk):
             if not code or not name: raise ValueError("أدخل كود الحساب واسمه.")
             parent=v["parent"].split(" - ")[0] if v["parent"]!="- بدون -" else None
             with self.conn() as c:
-                c.execute("INSERT INTO accounts(account_code,account_name,account_type,parent_code) VALUES(?,?,?,?)",(code,name,account_types[v["type"]],parent))
+                c.execute("INSERT INTO accounts(account_code,account_name,account_type,parent_code,system_managed) VALUES(?,?,?,?,0)",(code,name,account_types[v["type"]],parent))
                 if opening>0:
                     counter=v["counter"].split(" - ")[0]
                     lines=[(code,opening,0),(counter,0,opening)] if v["nature"]=="مدين" else [(counter,opening,0),(code,0,opening)]
@@ -10378,82 +11849,81 @@ class AcademyWindow(tk.Tk):
                     db.audit(c,self.user["user_id"],"CREATE","accounts",None,details=f"{code}; opening={opening}; nature={v['nature']}")
         FormDialog(self,"إضافة حساب جديد",fields,lambda v,w:self._handle_dialog(v,w,fn))
 
-    def show_legacy_wage_reconciliation(self):
-        """Interactive, read-only review of historical captain wage liability entries."""
+    def show_paid_kayak_captain_wages(self):
+        """Show actual paid kayak captain wage vouchers only; no reconciliation status."""
         if not self.authorize("reports", "view"):
             return
         win=OarStandardToplevel(self)
-        win.title("مطابقة قيود أجور الكباتن القديمة - الحسابان 205 و206")
-        win.geometry("1320x700")
-        win.minsize(1050,560)
+        win.title("سجل صرف أجور كباتن الكاياك")
+        win.geometry("1120x680")
+        win.minsize(900,520)
         win.configure(bg=COLORS["bg"])
         filters=ttk.Frame(win,padding=10); filters.pack(fill="x")
         ttk.Label(filters,text="من تاريخ").pack(side="right",padx=4)
         date_from=tk.StringVar(value=date.today().replace(month=1,day=1).isoformat())
-        ttk.Entry(filters,textvariable=date_from,width=14,justify="right").pack(side="right",padx=4)
+        ttk.Entry(filters,textvariable=date_from,width=13,justify="right").pack(side="right",padx=4)
         ttk.Label(filters,text="إلى تاريخ").pack(side="right",padx=4)
         date_to=tk.StringVar(value=date.today().isoformat())
-        ttk.Entry(filters,textvariable=date_to,width=14,justify="right").pack(side="right",padx=4)
-        summary=ttk.Label(win,text="التقرير للقراءة فقط",anchor="e",padding=8)
+        ttk.Entry(filters,textvariable=date_to,width=13,justify="right").pack(side="right",padx=4)
+        ttk.Label(filters,text="اسم الكابتن").pack(side="right",padx=4)
+        captain_filter=tk.StringVar()
+        ttk.Entry(filters,textvariable=captain_filter,width=18,justify="right").pack(side="right",padx=4)
+        summary=ttk.Label(win,text="سجل عمليات الصرف الفعلية فقط",anchor="e",padding=8)
         summary.pack(fill="x")
-        columns=("journal_id","journal_date","account_code","account_name","transaction_type","reference_id","captain_name","payment_id","payment_date","debit","credit","status")
+        columns=("payment_id","payment_date","captain_name","amount","payment_account_code","revenue_id","operation_date","notes")
         tree=ttk.Treeview(win,columns=columns,show="headings")
-        headings=(("journal_id","رقم القيد",75),("journal_date","تاريخ القيد",95),("account_code","الحساب",70),("account_name","اسم الحساب",150),("transaction_type","نوع العملية",145),("reference_id","مرجع العملية",90),("captain_name","الكابتن",125),("payment_id","سند الصرف",85),("payment_date","تاريخ الصرف",95),("debit","مدين",95),("credit","دائن",95),("status","حالة المطابقة",150))
+        headings=(("payment_id","رقم سند الصرف",95),("payment_date","تاريخ الصرف",110),
+                  ("captain_name","اسم الكابتن",190),("amount","المبلغ المصروف",120),
+                  ("payment_account_code","حساب الصرف",95),("revenue_id","رقم عملية الإيراد",110),
+                  ("operation_date","تاريخ التشغيل",110),("notes","البيان",250))
         for key,label,width in headings:
             tree.heading(key,text=label); tree.column(key,width=width,anchor="e",stretch=True)
         tree.pack(fill="both",expand=True,padx=10,pady=6)
         totals=ttk.Label(win,text="",anchor="e",padding=8); totals.pack(fill="x")
-        note=ttk.Label(win,text="لا تتم المطابقة بالمبلغ وحده. لا حذف ولا عكس ولا تعديل تلقائي لأي قيد تاريخي.",anchor="e",padding=8,foreground="#8A4B08")
-        note.pack(fill="x")
         state={"report":None}
         def refresh():
             try:
                 d1=date_from.get().strip() or None; d2=date_to.get().strip() or None
-                report=db.captain_wage_legacy_account_reconciliation(d1,d2)
+                report=db.list_paid_kayak_captain_wages(d1,d2)
+                term=captain_filter.get().strip().casefold()
+                rows=[r for r in report["rows"] if not term or term in str(r.get("captain_name") or "").casefold()]
                 tree.delete(*tree.get_children())
-                for r in report["lines"]:
-                    if r.get("payment_cancelled"):
-                        status="سند الصرف ملغى"
-                    elif r.get("payment_id") is not None:
-                        status="مرتبط بسند صرف"
-                    else:
-                        status="غير مرتبط بسند صرف واضح"
-                    tree.insert("","end",values=(r["journal_id"],r["journal_date"],r["account_code"],r["account_name"],r["transaction_type"],r["reference_id"],r.get("captain_name") or "—",r.get("payment_id") or "—",r.get("payment_date") or "—",f'{r["debit"]:,.2f}',f'{r["credit"]:,.2f}',status))
-                summary.config(text=f'عدد السطور: {report["line_count"]} | غير المرتبط بسند صرف: {report["unmatched_line_count"]} | سندات ملغاة: {report["cancelled_payment_line_count"]}')
-                totals.config(text=" | ".join(f'{r["account_code"]}: مدين {r["debit"]:,.2f} | دائن {r["credit"]:,.2f} | صافي مدين {r["net_debit"]:,.2f}' for r in report["totals"]) or "لا توجد قيود في الفترة المحددة")
-                state["report"]=report
+                for r in rows:
+                    tree.insert("","end",values=(r["payment_id"],r["payment_date"],r["captain_name"],
+                        f'{r["amount"]:,.2f}',r.get("payment_account_code") or "101",r.get("revenue_id") or "—",
+                        r.get("operation_date") or "—",r.get("notes") or ""))
+                total=round(sum(float(r["amount"]) for r in rows),2)
+                summary.config(text=f"عدد سندات الصرف الفعلية: {len(rows)}")
+                totals.config(text=f"إجمالي ما تم صرفه: {total:,.2f} جنيه | جميع السجلات المعروضة لها سند صرف مرحّل وغير ملغى")
+                state["report"]={"rows":rows,"total":total}
             except Exception as exc:
-                messagebox.showerror("مطابقة قيود الأجور",str(exc),parent=win)
+                messagebox.showerror("سجل صرف أجور الكباتن",str(exc),parent=win)
         def export():
             if not self.authorize("reports","export"):
                 return
             report=state["report"]
-            if report is None:
-                return
+            if report is None: return
             try:
                 from openpyxl import Workbook
                 from openpyxl.styles import Font,PatternFill,Alignment
-                target=filedialog.asksaveasfilename(parent=win,defaultextension=".xlsx",filetypes=[("Excel","*.xlsx")],initialfile="مطابقة_أجور_205_206.xlsx")
+                target=filedialog.asksaveasfilename(parent=win,defaultextension=".xlsx",filetypes=[("Excel","*.xlsx")],initialfile="سجل_صرف_أجور_كباتن_الكاياك.xlsx")
                 if not target: return
-                wb=Workbook(); ws=wb.active; ws.title="مطابقة أجور 205-206"; ws.sheet_view.rightToLeft=True
-                ws.append(["رقم القيد","تاريخ القيد","نوع العملية","مرجع العملية","كود الحساب","اسم الحساب","الكابتن","رقم سند الصرف","تاريخ الصرف","مدين","دائن","حالة المطابقة"])
-                for r in report["lines"]:
-                    status="سند الصرف ملغى" if r.get("payment_cancelled") else ("مرتبط بسند صرف" if r.get("payment_id") else "غير مرتبط بسند صرف واضح")
-                    ws.append([r["journal_id"],r["journal_date"],r["transaction_type"],r["reference_id"],r["account_code"],r["account_name"],r.get("captain_name"),r.get("payment_id"),r.get("payment_date"),r["debit"],r["credit"],status])
-                ws.append([]); ws.append(["الحساب","إجمالي مدين","إجمالي دائن","صافي مدين"])
-                for r in report["totals"]: ws.append([r["account_code"],r["debit"],r["credit"],r["net_debit"]])
-                for row in ws.iter_rows(min_row=1,max_row=1):
-                    for cell in row: cell.font=Font(name="Arial",bold=True,color="FFFFFF"); cell.fill=PatternFill("solid",fgColor="123047")
+                wb=Workbook(); ws=wb.active; ws.title="صرف أجور الكاياك"; ws.sheet_view.rightToLeft=True
+                ws.append(["رقم سند الصرف","تاريخ الصرف","اسم الكابتن","المبلغ المصروف","حساب الصرف","رقم عملية الإيراد","تاريخ التشغيل","البيان"])
+                for r in report["rows"]:
+                    ws.append([r["payment_id"],r["payment_date"],r["captain_name"],r["amount"],r.get("payment_account_code") or "101",r.get("revenue_id"),r.get("operation_date"),r.get("notes")])
+                ws.append([]); ws.append(["الإجمالي",report["total"]])
+                for cell in ws[1]: cell.font=Font(name="Arial",bold=True,color="FFFFFF"); cell.fill=PatternFill("solid",fgColor="123047")
                 for col in ws.columns:
                     ws.column_dimensions[col[0].column_letter].width=min(max(max(len(str(c.value or "")) for c in col)+2,12),38)
                     for cell in col: cell.alignment=Alignment(horizontal="right")
                 ws.freeze_panes="A2"; wb.save(target)
-                messagebox.showinfo("تصدير المطابقة","تم تصدير تقرير المطابقة للقراءة فقط.",parent=win)
+                messagebox.showinfo("تصدير السجل","تم تصدير سجل الصرف الفعلي.",parent=win)
             except Exception as exc:
                 messagebox.showerror("تعذر التصدير",str(exc),parent=win)
-        ttk.Button(filters,text="عرض المطابقة",command=refresh).pack(side="right",padx=6)
+        ttk.Button(filters,text="عرض السجل",command=refresh).pack(side="right",padx=6)
         ttk.Button(filters,text="تصدير Excel",command=export).pack(side="right",padx=6)
-        ttk.Button(filters,text="طباعة / PDF",command=lambda:self.print_treeview(tree,"مطابقة قيود أجور الكباتن 205 و206")).pack(side="right",padx=6)
+        ttk.Button(filters,text="طباعة / PDF",command=lambda:self.print_treeview(tree,"سجل صرف أجور كباتن الكاياك")).pack(side="right",padx=6)
         ttk.Button(filters,text="إغلاق",command=win.destroy).pack(side="left",padx=6)
         refresh()
 
@@ -10546,7 +12016,7 @@ class AcademyWindow(tk.Tk):
             parties=[dict(r) for r in c.execute("""SELECT p.party_account_id,p.party_name,p.account_code,p.party_type
                 FROM party_accounts p JOIN accounts a ON a.account_code=p.account_code
                 WHERE a.is_active=1 ORDER BY p.party_name""")]
-            accounts=[dict(r) for r in c.execute("SELECT account_code,account_name,account_type FROM accounts WHERE is_active=1 ORDER BY account_code")]
+            accounts=[dict(r) for r in c.execute("SELECT account_code,account_name,account_type FROM accounts WHERE is_active=1 AND COALESCE(system_managed,0)=0 ORDER BY account_code")]
         if not parties: return messagebox.showinfo("حسابات الأطراف","لا توجد حسابات أطراف مسجلة.",parent=self)
         party_options=[f"{r['party_account_id']} - {r['party_name']} - {r['account_code']}" for r in parties]
         account_options=[account_display_label(r["account_code"], r["account_name"]) for r in accounts]
@@ -11116,6 +12586,54 @@ class AcademyWindow(tk.Tk):
                 ("name","اسم البند الفرعي","text",None,""),
                 ("classification","المعالجة المحاسبية","combo",["EXPENSE","CAPTAIN_WAGE","ASSET","ADVANCE","TRANSFER"],"EXPENSE"),
                 ("account","الحساب المرتبط","combo",account_labels,"")],save)
+        def edit_selected():
+            sel=tree.selection()
+            if not sel:
+                return messagebox.showwarning("اختيار مطلوب","حدد بندًا لتعديله.",parent=win)
+            iid=sel[0]
+            vals=tree.item(iid,"values")
+            if iid.startswith("M"):
+                main_id=int(iid[1:])
+                current_name=str(vals[1])
+                def save_main(v):
+                    db.save_expense_main_category(v["name"],main_category_id=main_id)
+                    refresh()
+                self.dialog("تعديل بند رئيسي",[
+                    ("name","اسم البند الرئيسي","text",None,current_name)],save_main)
+                return
+            sub_id=int(iid[1:])
+            row=next((r for r in db.list_expense_taxonomy()
+                      if r.get("sub_category_id") is not None and int(r["sub_category_id"])==sub_id),None)
+            if not row:
+                return messagebox.showerror("تعديل البند","تعذر العثور على بيانات البند الفرعي.",parent=win)
+            mains=[]
+            accounts=[]
+            with self.conn() as c:
+                mains=[dict(r) for r in c.execute(
+                    "SELECT main_category_id,main_category_name FROM expense_main_categories WHERE is_active=1 ORDER BY main_category_id")]
+                accounts=[dict(r) for r in c.execute(
+                    "SELECT account_code,account_name,account_type FROM accounts WHERE is_active=1 AND account_type IN ('EXPENSE','ASSET') ORDER BY account_code")]
+            main_map={f'{r["main_category_id"]} - {r["main_category_name"]}':r["main_category_id"] for r in mains}
+            current_main=next((k for k,v in main_map.items() if v==int(row["main_category_id"])),next(iter(main_map),""))
+            account_labels=[""]+[account_display_label(r["account_code"],r["account_name"])+" ("+str(r["account_type"])+")" for r in accounts]
+            account_map={account_display_label(r["account_code"],r["account_name"])+" ("+str(r["account_type"])+")":r for r in accounts}
+            current_account=""
+            for label,account in account_map.items():
+                if str(account["account_code"])==str(row.get("account_code") or ""):
+                    current_account=label; break
+            classes=["EXPENSE","CAPTAIN_WAGE","ASSET","ADVANCE","TRANSFER"]
+            def save_sub(v):
+                account=account_map.get(v["account"])
+                db.save_expense_subcategory(main_map[v["main"]],v["name"],
+                    account["account_code"] if account else None,v["classification"],
+                    sub_category_id=sub_id)
+                refresh()
+            self.dialog("تعديل بند فرعي",[
+                ("main","البند الرئيسي","combo",list(main_map),current_main),
+                ("name","اسم البند الفرعي","text",None,str(row["sub_category_name"])),
+                ("classification","المعالجة المحاسبية","combo",classes,str(row.get("classification") or "EXPENSE")),
+                ("account","الحساب المرتبط","combo",account_labels,current_account)],save_sub)
+
         def toggle():
             sel=tree.selection()
             if not sel:
@@ -11130,10 +12648,38 @@ class AcademyWindow(tk.Tk):
         bar=ttk.Frame(wrap); bar.pack(fill="x",pady=4)
         ttk.Button(bar,text="إضافة بند رئيسي",command=add_main).pack(side="right",padx=4)
         ttk.Button(bar,text="إضافة بند فرعي",command=add_sub).pack(side="right",padx=4)
-        ttk.Button(bar,text="إيقاف / إعادة تفعيل المحدد",command=toggle).pack(side="right",padx=4)
+        ttk.Button(bar,text="تعديل المحدد",command=edit_selected).pack(side="right",padx=4)
+        ttk.Button(bar,text="حذف / إعادة تفعيل المحدد",command=toggle).pack(side="right",padx=4)
         ttk.Button(bar,text="تحديث",command=refresh).pack(side="left",padx=4)
         ttk.Button(bar,text="إغلاق",command=win.destroy).pack(side="left",padx=4)
         refresh()
+
+    def manage_all_lists(self):
+        """Admin hub for maintaining master lists used by the application's forms."""
+        if not self.authorize("settings","create"):
+            return
+        win=OarStandardToplevel(self)
+        win.title("مركز إدارة جميع القوائم")
+        win.geometry("760x520")
+        win.configure(bg="#DDF3FA")
+        wrap=ttk.Frame(win,padding=16); wrap.pack(fill="both",expand=True)
+        ttk.Label(wrap,text="مركز إدارة القوائم الرئيسية والفرعية",
+                  font=("Segoe UI",16,"bold")).pack(anchor="e",pady=(0,8))
+        ttk.Label(wrap,text="اختر مجموعة البيانات لتعديل البنود المستخدمة في النماذج. إيقاف البنود يحافظ على الحركات السابقة.",
+                  wraplength=700).pack(anchor="e",pady=(0,14))
+        actions=[
+            ("دليل المصروفات – رئيسي وفرعي",self.manage_expense_taxonomy),
+            ("بنود الإيرادات",self.manage_revenue_items),
+            ("القوائم والبنود القابلة للتخصيص",self.manage_configurable_options),
+            ("دليل الحسابات",self.manage_accounts),
+            ("الأنشطة",self.manage_activities),
+            ("تصنيفات المصروفات",self.manage_categories),
+            ("خطط الاشتراكات",self.manage_plans),
+        ]
+        for i,(label,fn) in enumerate(actions):
+            ttk.Button(wrap,text=label,command=fn).grid(row=i//2,column=i%2,sticky="ew",padx=7,pady=7,ipady=10)
+        wrap.columnconfigure(0,weight=1); wrap.columnconfigure(1,weight=1)
+        ttk.Button(wrap,text="إغلاق",command=win.destroy).pack(anchor="w",pady=12)
 
     def manage_configurable_options(self):
         if not self.authorize("settings","create"): return
@@ -11400,6 +12946,192 @@ class AcademyWindow(tk.Tk):
         ttk.Button(buttons,text="تجهيز الاستعادة للمراجعة",command=prepare_restore).pack(side="right",padx=4)
         ttk.Button(buttons,text="إغلاق",command=win.destroy).pack(side="left",padx=4)
         refresh()
+
+    def show_academy_shareholders(self):
+        """Governance register for board members and investors; ownership data is non-posting."""
+        if not self.authorize("journals", "view"):
+            return
+        win=OarStandardToplevel(self); win.title("مجلس الإدارة والمستثمرون — سجل حصص رأس المال"); win.geometry("1180x680"); win.minsize(900,520)
+        win.configure(bg="#DDF3FA")
+        tk.Label(win,text="سجل أعضاء مجلس الإدارة والمستثمرين وحصص رأس المال",bg="#003E68",fg="white",font=("Segoe UI",15,"bold"),pady=10).pack(fill="x")
+        top=ttk.Frame(win,padding=9); top.pack(fill="x")
+        ttk.Label(top,text="بحث بالاسم أو الهاتف").pack(side="right",padx=4)
+        search=tk.StringVar(); entry=ttk.Entry(top,textvariable=search,width=32,justify="right"); entry.pack(side="right",padx=4)
+        active_only=tk.BooleanVar(value=False)
+        ttk.Checkbutton(top,text="النشط فقط",variable=active_only).pack(side="right",padx=8)
+        cols=("id","name","kind","phone","email","shares","share_value","total","date","status")
+        tree=ttk.Treeview(win,columns=cols,show="headings",height=16)
+        labels={"id":"رقم","name":"الاسم بالكامل","kind":"الصفة","phone":"الهاتف","email":"البريد الإلكتروني","shares":"عدد الأسهم","share_value":"قيمة السهم","total":"إجمالي قيمة الحصة","date":"تاريخ الانضمام","status":"الحالة"}
+        widths={"id":55,"name":180,"kind":130,"phone":115,"email":170,"shares":90,"share_value":105,"total":140,"date":110,"status":80}
+        for col in cols: tree.heading(col,text=labels[col]); tree.column(col,width=widths[col],anchor="center",stretch=col in ("name","email"))
+        tree.pack(fill="both",expand=True,padx=10,pady=8)
+        note=ttk.Label(win,text="هذا سجل إداري لبيانات المساهمين وعدد الأسهم وقيمتها، ولا ينشئ قيداً محاسبياً تلقائياً. إثبات رأس المال محاسبياً يتم بقيد معتمد منفصل.",anchor="e",padding=8,foreground="#164D70")
+        note.pack(fill="x",padx=10)
+        def refresh():
+            rows=db.list_academy_shareholders(active_only=active_only.get())
+            q=search.get().strip().casefold()
+            tree.delete(*tree.get_children())
+            for r in rows:
+                if q and q not in " ".join(str(r.get(k) or "") for k in ("full_name","phone","email")).casefold(): continue
+                tree.insert("","end",iid=str(r["shareholder_id"]),values=(r["shareholder_id"],r["full_name"],r["member_type"],r.get("phone") or "",r.get("email") or "",r["share_count"],f"{r['share_value']:,.2f}",f"{r['total_value']:,.2f}",display_user_date(r.get("joined_date")) if r.get("joined_date") else "—","نشط" if r["is_active"] else "موقوف"))
+            apply_rtl_widget_tree(tree)
+        def form(selected_id=None):
+            old=None
+            if selected_id:
+                old=next((x for x in db.list_academy_shareholders() if int(x["shareholder_id"])==int(selected_id)),None)
+                if not old: return
+            if not self.authorize("journals","edit" if old else "create"): return
+            defaults=old or {}
+            fields=[("full_name","الاسم بالكامل","text",None,defaults.get("full_name", "")),
+                ("member_type","الصفة","combo",["عضو مجلس إدارة","مستثمر","شريك"],defaults.get("member_type","مستثمر")),
+                ("phone","رقم الهاتف","text",None,defaults.get("phone", "")),
+                ("national_id","الرقم القومي (اختياري)","text",None,defaults.get("national_id", "")),
+                ("email","البريد الإلكتروني","text",None,defaults.get("email", "")),
+                ("address","العنوان","text",None,defaults.get("address", "")),
+                ("share_count","عدد الأسهم / الحصص","text",None,str(defaults.get("share_count",0))),
+                ("share_value","القيمة الاسمية للسهم بالجنيه","text",None,str(defaults.get("share_value",0))),
+                ("joined_date","تاريخ الانضمام (يوم-شهر-سنة)","text",None,display_user_date(defaults.get("joined_date")) if defaults.get("joined_date") else date.today().strftime("%d-%m-%Y")),
+                ("notes","ملاحظات","memo",None,defaults.get("notes", ""))]
+            def save(v):
+                joined=parse_user_date(v["joined_date"],"تاريخ الانضمام").isoformat() if v.get("joined_date") else None
+                payload={**v,"joined_date":joined}
+                db.save_academy_shareholder(payload,self.user["user_id"],selected_id)
+                refresh()
+            self.dialog("تعديل بيانات عضو / مستثمر" if old else "إضافة عضو مجلس إدارة / مستثمر",fields,save,width=900)
+        def selected():
+            chosen=tree.selection()
+            if not chosen:
+                messagebox.showwarning("سجل المساهمين","حدد سجلاً أولاً.",parent=win); return None
+            return int(chosen[0])
+        def deactivate():
+            sid=selected()
+            if sid is None:return
+            if not self.authorize("journals","edit"):return
+            if not messagebox.askyesno("إيقاف السجل","سيتم إيقاف السجل مع الاحتفاظ بتاريخه. هل تريد المتابعة؟",parent=win):return
+            try: db.deactivate_academy_shareholder(sid,self.user["user_id"]); refresh()
+            except Exception as exc: messagebox.showerror("تعذر الإيقاف",str(exc),parent=win)
+        actions=ttk.Frame(win,padding=8); actions.pack(fill="x")
+        OarActionButton(actions,text="إضافة عضو / مستثمر",command=lambda:form(),bg="#279ACF",fg="white").pack(side="right",padx=4)
+        OarActionButton(actions,text="تعديل البيانات",command=lambda:(sid:=selected()) is not None and form(sid)).pack(side="right",padx=4)
+        OarActionButton(actions,text="إيقاف السجل المحدد",command=deactivate).pack(side="right",padx=4)
+        OarActionButton(actions,text="تحديث",command=refresh).pack(side="right",padx=4)
+        OarActionButton(actions,text="تحويل ملكية الأسهم",command=self.show_shareholder_transfers).pack(side="right",padx=4)
+        OarActionButton(actions,text="مساهمات رأس المال والمسحوبات",command=self.show_capital_movements).pack(side="right",padx=4)
+        OarActionButton(actions,text="محاضر مجلس الإدارة",command=self.show_board_meetings).pack(side="right",padx=4)
+        OarActionButton(actions,text="طباعة الكشف",command=lambda:self.preview_treeview(tree,"سجل أعضاء مجلس الإدارة والمستثمرين")).pack(side="right",padx=4)
+        OarActionButton(actions,text="تصدير Excel",command=lambda:self.export_treeview_xlsx(tree,"سجل أعضاء مجلس الإدارة والمستثمرين")).pack(side="right",padx=4)
+        OarActionButton(actions,text="إغلاق",command=win.destroy).pack(side="left",padx=4)
+        search.trace_add("write",lambda *_:refresh()); active_only.trace_add("write",lambda *_:refresh())
+        refresh(); apply_rtl_widget_tree(win)
+
+    def show_shareholder_transfers(self):
+        if not self.authorize("journals","view"): return
+        win=OarStandardToplevel(self); win.title("سجل تاريخ تحويل ملكية الأسهم"); win.geometry("1050x600"); win.configure(bg="#DDF3FA")
+        tk.Label(win,text="السجل التاريخي لتحويل ملكية الأسهم والحصص",bg="#003E68",fg="white",font=("Segoe UI",14,"bold"),pady=9).pack(fill="x")
+        tree=ttk.Treeview(win,columns=("id","date","from","to","count","price","total","doc"),show="headings")
+        labels=("رقم","التاريخ","من المساهم","إلى المساهم","عدد الأسهم","سعر السهم","إجمالي القيمة","رقم المستند")
+        widths=(55,100,170,170,90,100,120,120)
+        for col,label,width in zip(tree["columns"],labels,widths): tree.heading(col,text=label); tree.column(col,width=width,anchor="center")
+        tree.pack(fill="both",expand=True,padx=10,pady=10)
+        def refresh():
+            tree.delete(*tree.get_children())
+            for r in db.list_shareholder_transfers(): tree.insert("","end",iid=str(r["transfer_id"]),values=(r["transfer_id"],display_user_date(r["transfer_date"]),r["from_name"],r["to_name"],r["share_count"],f"{r['price_per_share']:,.2f}",f"{r['total_value']:,.2f}",r.get("document_no") or "—"))
+            apply_rtl_widget_tree(tree)
+        def add():
+            people=db.list_academy_shareholders(active_only=True); names={f"{r['full_name']} — رصيد {r['share_count']} سهم":r['shareholder_id'] for r in people}
+            if len(names)<2: messagebox.showwarning("تحويل الملكية","يجب تسجيل مساهمين نشطين على الأقل.",parent=win); return
+            fields=[("from_name","المساهم البائع","combo",list(names),list(names)[0]),("to_name","المساهم المشتري","combo",list(names),list(names)[1]),("share_count","عدد الأسهم المحولة","text",None,"1"),("price_per_share","سعر السهم بالجنيه","text",None,"0"),("transfer_date","تاريخ التحويل","text",None,date.today().strftime("%d-%m-%Y")),("document_no","رقم عقد / مستند التحويل","text",None,""),("notes","ملاحظات","memo",None,"")]
+            def save(v):
+                db.record_shareholder_transfer({"from_shareholder_id":names[v["from_name"]],"to_shareholder_id":names[v["to_name"]],"share_count":v["share_count"],"price_per_share":v["price_per_share"],"transfer_date":parse_user_date(v["transfer_date"],"تاريخ التحويل").isoformat(),"document_no":v["document_no"],"notes":v["notes"]},self.user["user_id"]); refresh()
+            self.dialog("تسجيل تحويل ملكية أسهم",fields,save,width=900)
+        bar=ttk.Frame(win,padding=8); bar.pack(fill="x")
+        OarActionButton(bar,text="تسجيل تحويل ملكية",command=add,bg="#279ACF",fg="white").pack(side="right",padx=4)
+        OarActionButton(bar,text="تحديث",command=refresh).pack(side="right",padx=4)
+        OarActionButton(bar,text="طباعة السجل",command=lambda:self.preview_treeview(tree,"سجل تحويل ملكية الأسهم")).pack(side="right",padx=4)
+        OarActionButton(bar,text="إغلاق",command=win.destroy).pack(side="left",padx=4)
+        ttk.Label(win,text="كل تحويل يسجل في سجل تاريخي غير قابل للمحو، ويعدل أرصدة الأسهم للبائع والمشتري تلقائياً. لا ينشئ قيداً مالياً؛ عقد التحويل ومستنداته تحفظ للمراجعة.",padding=8,foreground="#164D70",wraplength=980).pack(fill="x")
+        refresh(); apply_rtl_widget_tree(win)
+
+    def show_capital_movements(self):
+        if not self.authorize("journals","view"): return
+        win=OarStandardToplevel(self); win.title("مساهمات رأس المال والمسحوبات"); win.geometry("1080x620"); win.configure(bg="#DDF3FA")
+        tk.Label(win,text="سجل مساهمات رأس المال الفعلية والمسحوبات",bg="#003E68",fg="white",font=("Segoe UI",14,"bold"),pady=9).pack(fill="x")
+        tree=ttk.Treeview(win,columns=("id","date","name","kind","amount","method","doc","status"),show="headings")
+        labels=("رقم","التاريخ","المساهم","نوع الحركة","المبلغ","وسيلة السداد","المستند","حالة الاعتماد")
+        widths=(55,100,180,120,110,120,130,120)
+        for col,label,width in zip(tree["columns"],labels,widths): tree.heading(col,text=label); tree.column(col,width=width,anchor="center")
+        tree.pack(fill="both",expand=True,padx=10,pady=10)
+        status_map={"PENDING":"بانتظار الاعتماد","APPROVED":"معتمد","REJECTED":"مرفوض"}
+        def refresh():
+            tree.delete(*tree.get_children())
+            for r in db.list_capital_movements(): tree.insert("","end",iid=str(r["movement_id"]),values=(r["movement_id"],display_user_date(r["movement_date"]),r["full_name"],"مساهمة رأس مال" if r["movement_type"]=="CONTRIBUTION" else "مسحوب من رأس المال",f"{r['amount']:,.2f}",r["payment_method"],r.get("document_no") or "—",status_map.get(r["approval_status"],r["approval_status"])))
+            apply_rtl_widget_tree(tree)
+        def add():
+            people=db.list_academy_shareholders(); names={r["full_name"]:r["shareholder_id"] for r in people}
+            if not names: messagebox.showwarning("حركة رأس المال","سجل المساهمين فارغ.",parent=win); return
+            fields=[("person","اسم المساهم","combo",list(names),list(names)[0]),("movement_type","نوع الحركة","combo",["مساهمة رأس مال","مسحوب من رأس المال"],"مساهمة رأس مال"),("movement_date","تاريخ الحركة","text",None,date.today().strftime("%d-%m-%Y")),("amount","المبلغ بالجنيه","text",None,"0"),("payment_method","وسيلة السداد","combo",["نقدي","تحويل بنكي","شيك","إيداع بنكي","أخرى"],"نقدي"),("reference_no","رقم مرجع التحويل / الشيك","text",None,""),("document_no","رقم المستند","text",None,""),("notes","ملاحظات","memo",None,"")]
+            def save(v):
+                db.record_capital_movement({"shareholder_id":names[v["person"]],"movement_type":"CONTRIBUTION" if v["movement_type"]=="مساهمة رأس مال" else "WITHDRAWAL","movement_date":parse_user_date(v["movement_date"],"تاريخ الحركة").isoformat(),"amount":v["amount"],"payment_method":v["payment_method"],"reference_no":v["reference_no"],"document_no":v["document_no"],"notes":v["notes"]},self.user["user_id"]); refresh()
+            self.dialog("تسجيل مساهمة / مسحوب رأس مال",fields,save,width=900)
+        def set_status(status):
+            chosen=tree.selection()
+            if not chosen: messagebox.showwarning("حركة رأس المال","حدد حركة أولاً.",parent=win); return
+            if not self.authorize("journals","edit"): return
+            try: db.set_capital_movement_status(int(chosen[0]),status,self.user["user_id"]); refresh()
+            except Exception as exc: messagebox.showerror("تعذر تحديث الاعتماد",str(exc),parent=win)
+        bar=ttk.Frame(win,padding=8); bar.pack(fill="x")
+        OarActionButton(bar,text="إضافة حركة",command=add,bg="#279ACF",fg="white").pack(side="right",padx=4)
+        OarActionButton(bar,text="اعتماد الحركة",command=lambda:set_status("APPROVED")).pack(side="right",padx=4)
+        OarActionButton(bar,text="رفض الحركة",command=lambda:set_status("REJECTED")).pack(side="right",padx=4)
+        OarActionButton(bar,text="إعادة للمراجعة",command=lambda:set_status("PENDING")).pack(side="right",padx=4)
+        OarActionButton(bar,text="طباعة",command=lambda:self.preview_treeview(tree,"مساهمات رأس المال والمسحوبات")).pack(side="right",padx=4)
+        OarActionButton(bar,text="إغلاق",command=win.destroy).pack(side="left",padx=4)
+        ttk.Label(win,text="هذه حركات توثيقية ولا تنشئ قيوداً محاسبية تلقائياً. لا تعتمد الحركة إلا بعد مطابقة إيصال الإيداع أو التحويل أو مستند الصرف، ثم يسجل القيد المحاسبي المعتمد بصورة مستقلة.",padding=8,foreground="#164D70",wraplength=1000).pack(fill="x")
+        refresh(); apply_rtl_widget_tree(win)
+
+    def show_board_meetings(self):
+        if not self.authorize("journals","view"): return
+        win=OarStandardToplevel(self); win.title("محاضر وقرارات مجلس الإدارة"); win.geometry("1100x650"); win.configure(bg="#DDF3FA")
+        tk.Label(win,text="سجل اجتماعات ومحاضر وقرارات مجلس الإدارة",bg="#003E68",fg="white",font=("Segoe UI",14,"bold"),pady=9).pack(fill="x")
+        top=ttk.Frame(win,padding=8); top.pack(fill="x"); q=tk.StringVar(); ttk.Label(top,text="بحث في رقم الاجتماع أو الحضور أو القرارات").pack(side="right"); ent=ttk.Entry(top,textvariable=q,width=36,justify="right"); ent.pack(side="right",padx=6)
+        tree=ttk.Treeview(win,columns=("id","no","date","type","chair","attendees","resolutions","owner","due","status"),show="headings")
+        labels={"id":"رقم","no":"رقم الاجتماع","date":"التاريخ","type":"النوع","chair":"الرئيس","attendees":"الحضور","resolutions":"ملخص القرارات","owner":"المسؤول","due":"موعد التنفيذ","status":"الحالة"}
+        widths={"id":45,"no":100,"date":100,"type":80,"chair":120,"attendees":180,"resolutions":250,"owner":120,"due":100,"status":95}
+        for col in tree["columns"]: tree.heading(col,text=labels[col]); tree.column(col,width=widths[col],anchor="center")
+        tree.pack(fill="both",expand=True,padx=10,pady=8)
+        cache={}
+        def refresh():
+            tree.delete(*tree.get_children()); cache.clear()
+            for r in db.list_board_meetings(search=q.get().strip()):
+                cache[int(r["meeting_id"])]=r
+                tree.insert("","end",iid=str(r["meeting_id"]),values=(r["meeting_id"],r["meeting_no"],display_user_date(r["meeting_date"]),r["meeting_type"],r.get("chairperson") or "—",r["attendees"][:80],r["resolutions"][:130],r.get("responsible_person") or "—",display_user_date(r["due_date"]) if r.get("due_date") else "—",r["status"]))
+            apply_rtl_widget_tree(tree)
+        def form(mid=None):
+            old=cache.get(mid,{}) if mid else {}
+            if not self.authorize("journals","edit" if mid else "create"): return
+            fields=[("meeting_no","رقم / كود الاجتماع","text",None,old.get("meeting_no",f"BOD-{date.today():%Y%m%d}")),("meeting_date","تاريخ الاجتماع","text",None,display_user_date(old.get("meeting_date")) if old.get("meeting_date") else date.today().strftime("%d-%m-%Y")),("meeting_time","الوقت","text",None,old.get("meeting_time") or ""),("location","المكان","text",None,old.get("location") or ""),("meeting_type","نوع الاجتماع","combo",["عادي","طارئ","جمعية / اجتماع شركاء"],old.get("meeting_type") or "عادي"),("chairperson","رئيس الاجتماع","text",None,old.get("chairperson") or ""),("attendees","أسماء الحضور","memo",None,old.get("attendees") or ""),("agenda","جدول الأعمال","memo",None,old.get("agenda") or ""),("resolutions","القرارات والتكليفات","memo",None,old.get("resolutions") or ""),("responsible_person","المسؤول عن التنفيذ","text",None,old.get("responsible_person") or ""),("due_date","موعد التنفيذ","text",None,display_user_date(old.get("due_date")) if old.get("due_date") else ""),("status","حالة القرار","combo",["مفتوح","قيد التنفيذ","منفذ","مؤجل","ملغي"],old.get("status") or "مفتوح"),("notes","ملاحظات","memo",None,old.get("notes") or "")]
+            def save(v):
+                payload=dict(v); payload["meeting_date"]=parse_user_date(v["meeting_date"],"تاريخ الاجتماع").isoformat(); payload["due_date"]=parse_user_date(v["due_date"],"موعد التنفيذ").isoformat() if v.get("due_date") else None
+                db.save_board_meeting(payload,self.user["user_id"],mid); refresh()
+            self.dialog("تعديل محضر اجتماع" if mid else "إضافة محضر اجتماع",fields,save,width=980)
+        def selected():
+            sel=tree.selection()
+            if not sel: messagebox.showwarning("محاضر المجلس","حدد محضراً أولاً.",parent=win); return None
+            return int(sel[0])
+        def delete():
+            mid=selected()
+            if mid is None:return
+            if not self.authorize("journals","edit"):return
+            if messagebox.askyesno("حذف محضر","هل تريد حذف المحضر المحدد؟",parent=win):
+                try: db.delete_board_meeting(mid,self.user["user_id"]); refresh()
+                except Exception as exc: messagebox.showerror("تعذر الحذف",str(exc),parent=win)
+        bar=ttk.Frame(win,padding=8); bar.pack(fill="x")
+        OarActionButton(bar,text="محضر جديد",command=lambda:form(),bg="#279ACF",fg="white").pack(side="right",padx=4)
+        OarActionButton(bar,text="تعديل المحدد",command=lambda:(mid:=selected()) is not None and form(mid)).pack(side="right",padx=4)
+        OarActionButton(bar,text="حذف المحدد",command=delete).pack(side="right",padx=4)
+        OarActionButton(bar,text="طباعة الكشف",command=lambda:self.preview_treeview(tree,"محاضر وقرارات مجلس الإدارة")).pack(side="right",padx=4)
+        OarActionButton(bar,text="إغلاق",command=win.destroy).pack(side="left",padx=4)
+        q.trace_add("write",lambda *_:refresh()); refresh(); apply_rtl_widget_tree(win)
 
     def show_kayak_owner_management(self):
         """Dedicated kayak owners, fleet-day, settlement and posting workspace."""
@@ -12460,6 +14192,239 @@ class AcademyWindow(tk.Tk):
         ttk.Button(actions,text="طباعة / PDF",command=lambda:self.print_treeview(tree,"تقرير أصحاب مراكب الكاياك")).pack(side="left",padx=3)
         ttk.Button(actions,text="إغلاق",command=win.destroy).pack(side="left",padx=3)
         refresh(); apply_rtl_widget_tree(win)
+
+    def _show_date_filtered_operational_report(self, report_kind, initial_start=None, initial_end=None):
+        """Dedicated register window for transfers and third-party boat rental expenses."""
+        if not self.authorize("reports", "view"):
+            return
+        is_transfer = report_kind == "transfers"
+        title = "تقرير التحويلات بين الحسابات" if is_transfer else "تقرير إيجار المراكب من الغير"
+        win=OarStandardToplevel(self); win.title(title); win.geometry("1260x690"); win.minsize(1020,560)
+        win.configure(bg="#EAF5FC")
+        top=ttk.Frame(win,padding=10); top.pack(fill="x")
+        ttk.Label(top,text="من تاريخ").pack(side="right",padx=4)
+        start=ttk.Entry(top,width=14,justify="center"); start.insert(0,initial_start or date.today().replace(day=1).strftime("%d-%m-%Y")); start.pack(side="right",padx=4)
+        ttk.Label(top,text="إلى تاريخ").pack(side="right",padx=4)
+        end=ttk.Entry(top,width=14,justify="center"); end.insert(0,initial_end or date.today().strftime("%d-%m-%Y")); end.pack(side="right",padx=4)
+        summary_var=tk.StringVar(value="حدد الفترة ثم اضغط عرض التقرير.")
+        ttk.Label(win,textvariable=summary_var,anchor="e",font=("Segoe UI",11,"bold"),padding=8).pack(fill="x",padx=10)
+        if is_transfer:
+            cols=("date","transfer_no","from_account","to_account","amount","fee","description","journal","created_by")
+            heads=("تاريخ التحويل","رقم التحويل","من حساب","إلى حساب","مبلغ التحويل","المصروف البنكي","البيان","رقم القيد","المستخدم")
+            widths=(110,90,190,190,115,115,240,85,120)
+        else:
+            cols=("date","expense_no","lessor","phone","boat_type","boat_count","hourly_rate","hours","start","end","rental_cost","cash","bank","vodafone","other_bank","journal","description")
+            heads=("التاريخ","رقم المصروف","المؤجر","الهاتف","نوع المركب","العدد","سعر الساعة","الساعات","من","إلى","قيمة الإيجار","نقدي","بنك","فودافون","بنك آخر","القيد","البيان")
+            widths=(100,85,150,105,100,65,90,70,70,70,105,90,90,90,90,70,180)
+        holder=ttk.Frame(win,padding=(10,4)); holder.pack(fill="both",expand=True)
+        tree=ttk.Treeview(holder,columns=cols,show="headings",height=16)
+        for col,head,width in zip(cols,heads,widths):
+            tree.heading(col,text=head); tree.column(col,width=width,minwidth=65,anchor="center",stretch=(col in ("description","from_account","to_account","lessor")))
+        y=ttk.Scrollbar(holder,orient="vertical",command=tree.yview); x=ttk.Scrollbar(holder,orient="horizontal",command=tree.xview)
+        tree.configure(yscrollcommand=y.set,xscrollcommand=x.set)
+        tree.grid(row=0,column=0,sticky="nsew"); y.grid(row=0,column=1,sticky="ns"); x.grid(row=1,column=0,sticky="ew")
+        holder.rowconfigure(0,weight=1); holder.columnconfigure(0,weight=1)
+        state={"data":None}
+        def refresh():
+            try:
+                d1=parse_user_date(start.get(),"من تاريخ").isoformat(); d2=parse_user_date(end.get(),"إلى تاريخ").isoformat()
+                if d1>d2: raise ValueError("تاريخ البداية لا يجوز أن يتجاوز تاريخ النهاية.")
+                data=(db.transfers_report(d1,d2) if is_transfer else db.external_boat_rental_report(d1,d2))
+                state["data"]=data; tree.delete(*tree.get_children())
+                for row in data["rows"]:
+                    if is_transfer:
+                        values=(display_user_date(row["transfer_date"]),row["transfer_id"],
+                            f"{row['from_account_code']} - {row['from_account_name']}",
+                            f"{row['to_account_code']} - {row['to_account_name']}",
+                            f"{float(row['amount'] or 0):,.2f}",f"{float(row['fee_amount'] or 0):,.2f}",
+                            row["description"] or "",row["journal_id"] or "",row["created_by_name"] or "")
+                    else:
+                        values=(display_user_date(row["expense_date"]),row["expense_id"],row["lessor_name"],row["lessor_phone"],
+                            row["boat_type"],row["boat_count"],f"{float(row['hourly_rate'] or 0):,.2f}",
+                            f"{float(row['rental_hours'] or 0):g}",row["rental_start"],row["rental_end"],
+                            f"{float(row['rental_cost'] or 0):,.2f}",f"{float(row['cash_amount'] or 0):,.2f}",
+                            f"{float(row['bank_amount'] or 0):,.2f}",f"{float(row['vodafone_amount'] or 0):,.2f}",
+                            f"{float(row['other_bank_amount'] or 0):,.2f}",row["journal_id"] or "",row["description"] or row["notes"] or "")
+                    tree.insert("","end",values=values)
+                if is_transfer:
+                    summary_var.set(f"عدد التحويلات: {data['count']} | إجمالي مبالغ التحويل: {data['amount_total']:,.2f} جنيه | إجمالي الرسوم: {data['fees_total']:,.2f} جنيه")
+                else:
+                    summary_var.set(f"عدد عقود الإيجار: {data['count']} | إجمالي الإيجارات: {data['rental_total']:,.2f} جنيه | نقدي: {data['cash_total']:,.2f} | بنك: {data['bank_total']:,.2f} | فودافون: {data['vodafone_total']:,.2f} | بنك آخر: {data['other_bank_total']:,.2f}")
+            except Exception as exc: messagebox.showerror("تعذر إعداد التقرير",str(exc),parent=win)
+        buttons=ttk.Frame(win,padding=8); buttons.pack(fill="x")
+        ttk.Button(buttons,text="عرض الفترة / تحديث",command=refresh).pack(side="right",padx=4)
+        if is_transfer:
+            ttk.Button(buttons,text="تحويل جديد",command=self.add_transfer).pack(side="right",padx=4)
+        else:
+            ttk.Button(buttons,text="تأجير مركب من الغير",command=self.add_boat_rental_expense).pack(side="right",padx=4)
+        ttk.Button(buttons,text="تصدير Excel",command=lambda:self.export_treeview_xlsx(tree,title)).pack(side="right",padx=4)
+        ttk.Button(buttons,text="طباعة / PDF",command=lambda:self.print_treeview(tree,title)).pack(side="right",padx=4)
+        ttk.Button(buttons,text="إغلاق",command=win.destroy).pack(side="left",padx=4)
+        refresh(); apply_rtl_widget_tree(win)
+
+    def show_transfers_report(self, initial_start=None, initial_end=None):
+        self._show_date_filtered_operational_report("transfers",initial_start,initial_end)
+
+    def show_external_boat_rental_report(self, initial_start=None, initial_end=None):
+        self._show_date_filtered_operational_report("external_rentals",initial_start,initial_end)
+
+    def show_asset_exit_register(self):
+        """Register physical exit permits and separate return minutes for boats/equipment."""
+        if not self.authorize("fixed_assets","view"):
+            return
+        win=OarStandardToplevel(self); win.title("أذون خروج المراكب والمعدات ومحاضر العودة")
+        win.geometry("1260x700"); win.minsize(1050,590); win.configure(bg="#EAF5FC")
+        top=ttk.Frame(win,padding=10); top.pack(fill="x")
+        ttk.Label(top,text="من تاريخ").pack(side="right",padx=4)
+        start=ttk.Entry(top,width=14,justify="center"); start.insert(0,date.today().replace(day=1).strftime("%d-%m-%Y")); start.pack(side="right",padx=4)
+        ttk.Label(top,text="إلى تاريخ").pack(side="right",padx=4)
+        end=ttk.Entry(top,width=14,justify="center"); end.insert(0,date.today().strftime("%d-%m-%Y")); end.pack(side="right",padx=4)
+        status=ttk.Combobox(top,state="readonly",width=18,values=("كل الأذون","خارج الأكاديمية","عاد إلى الأكاديمية","ملغي"),justify="right")
+        status.set("كل الأذون"); status.pack(side="right",padx=6)
+        ttk.Label(win,text="سجل عهدة وتشغيل فقط؛ لا ينشئ مصروفاً أو قيداً محاسبياً. كل إذن مرتبط بمحضر عودة مستقل.",anchor="e",padding=7,foreground="#24527A").pack(fill="x",padx=10)
+        cols=("permit_no","exit_date","exit_time","receiving_entity","receiver_name","national_id","contact_phone","purpose","destination","usage_duration","item_count","status","return_date","return_received_by")
+        heads=("رقم الإذن","تاريخ الخروج","الوقت","الجهة المستلمة","اسم المستلم","الرقم القومي","الهاتف","الغرض","الوجهة","مدة الاستخدام","عدد البنود","الحالة","تاريخ العودة","مسؤول الاستلام")
+        widths=(110,100,75,145,135,120,105,160,130,105,70,105,100,135)
+        holder=ttk.Frame(win,padding=(10,3)); holder.pack(fill="both",expand=True)
+        tree=ttk.Treeview(holder,columns=cols,show="headings")
+        for col,head,width in zip(cols,heads,widths): tree.heading(col,text=head); tree.column(col,width=width,anchor="center",stretch=col in ("receiving_entity","receiver_name","purpose","destination"))
+        y=ttk.Scrollbar(holder,orient="vertical",command=tree.yview); x=ttk.Scrollbar(holder,orient="horizontal",command=tree.xview)
+        tree.configure(yscrollcommand=y.set,xscrollcommand=x.set); tree.grid(row=0,column=0,sticky="nsew"); y.grid(row=0,column=1,sticky="ns"); x.grid(row=1,column=0,sticky="ew")
+        holder.rowconfigure(0,weight=1); holder.columnconfigure(0,weight=1)
+        state={"rows":{}}
+        def refresh():
+            try:
+                d1=parse_user_date(start.get(),"من تاريخ").isoformat(); d2=parse_user_date(end.get(),"إلى تاريخ").isoformat()
+                if d1>d2: raise ValueError("تاريخ البداية لا يجوز أن يتجاوز تاريخ النهاية.")
+                status_map={"كل الأذون":None,"خارج الأكاديمية":"OUT","عاد إلى الأكاديمية":"RETURNED","ملغي":"CANCELLED"}
+                rows=db.asset_exit_permits_list(d1,d2,status_map.get(status.get()))
+                tree.delete(*tree.get_children()); state["rows"]={}
+                for row in rows:
+                    state["rows"][str(row["permit_id"])]=row
+                    tree.insert("","end",iid=str(row["permit_id"]),values=(row["permit_no"],display_user_date(row["exit_date"]),row["exit_time"],
+                        row["receiving_entity"],row["receiver_name"],row["national_id"] or "",row["contact_phone"] or "",row["purpose"],row["destination"] or "",row["usage_duration"] or "",row["item_count"],
+                        {"OUT":"خارج الأكاديمية","RETURNED":"عاد إلى الأكاديمية","CANCELLED":"ملغي"}.get(row["status"],row["status"]),
+                        display_user_date(row["return_date"]) if row["return_date"] else "",row["return_received_by"] or ""))
+            except Exception as exc: messagebox.showerror("تعذر تحديث سجل أذون الخروج",str(exc),parent=win)
+        def new_permit():
+            if not self.authorize("fixed_assets","create"): return
+            dlg=OarStandardToplevel(win); dlg.title("إذن خروج مركب / معدة"); dlg.geometry("1050x720"); dlg.minsize(900,620); dlg.grab_set(); dlg.configure(bg="#EAF5FC")
+            ttk.Label(dlg,text="إذن خروج معدات ومراكب — Oar N Sail Academy",font=("Segoe UI",15,"bold"),padding=10).pack(fill="x")
+            body=ttk.Frame(dlg,padding=10); body.pack(fill="both",expand=True)
+            header_fields=[("exit_date","تاريخ الخروج",date.today().isoformat()),("exit_time","وقت الخروج",datetime.now().strftime("%H:%M")),
+                ("receiving_entity","اسم الجهة المستلمة",""),("receiver_name","اسم المستلم",""),("national_id","الرقم القومي",""),
+                ("contact_phone","رقم التواصل",""),("job_title","الوظيفة",""),("purpose","الغرض من الخروج",""),
+                ("destination","الوجهة / مكان التوجه",""),("usage_duration","مدة الاستخدام",""),("notes","ملاحظات","" )]
+            vars_={}
+            for i,(key,label,default) in enumerate(header_fields):
+                rr=i//2; cc=(i%2)*2
+                ttk.Label(body,text=label).grid(row=rr,column=cc+1,sticky="e",padx=5,pady=4)
+                var=tk.StringVar(value=default); vars_[key]=var
+                ttk.Entry(body,textvariable=var,justify="right",width=34).grid(row=rr,column=cc,sticky="ew",padx=5,pady=4)
+            ttk.Label(body,text="تفاصيل المراكب / المعدات — حتى أربعة بنود كما في النموذج الأصلي",font=("Segoe UI",10,"bold")).grid(row=6,column=0,columnspan=4,sticky="e",pady=(12,4))
+            item_headers=("م","نوع البند","بيان المركب / المعدة","العدد","مواصفات ومرفقات","الحالة عند الخروج")
+            for c,h in enumerate(item_headers): ttk.Label(body,text=h,background="#D7EAF5",padding=4).grid(row=7,column=c,sticky="ew",padx=2)
+            item_rows=[]
+            for idx in range(4):
+                typ=tk.StringVar(value="مركب"); desc=tk.StringVar(); qty=tk.StringVar(value="1"); specs=tk.StringVar(); condition=tk.StringVar()
+                item_rows.append((typ,desc,qty,specs,condition))
+                ttk.Label(body,text=str(idx+1)).grid(row=8+idx,column=0,padx=3,pady=4)
+                ttk.Combobox(body,textvariable=typ,values=("مركب","معدة","أخرى"),state="readonly",width=10,justify="right").grid(row=8+idx,column=1,padx=2,pady=3,sticky="ew")
+                ttk.Entry(body,textvariable=desc,justify="right",width=24).grid(row=8+idx,column=2,padx=2,pady=3,sticky="ew")
+                ttk.Entry(body,textvariable=qty,justify="center",width=7).grid(row=8+idx,column=3,padx=2,pady=3,sticky="ew")
+                ttk.Entry(body,textvariable=specs,justify="right",width=26).grid(row=8+idx,column=4,padx=2,pady=3,sticky="ew")
+                ttk.Entry(body,textvariable=condition,justify="right",width=22).grid(row=8+idx,column=5,padx=2,pady=3,sticky="ew")
+            for c in range(6): body.columnconfigure(c,weight=1)
+            declaration="أقر أنا الموقع أدناه باستلام المراكب والمعدات الموضحة أعلاه وأتعهد بالمحافظة عليها وإعادتها إلى الأكاديمية بعد الانتهاء من الغرض من استخدامها بالحالة التي تسلمتها عليها، مع إثبات أي تلف أو فقد فور حدوثه وتحمل المصروفات الناتجة عن ذلك أو تعويض الأكاديمية عن الضرر."
+            ttk.Label(body,text=declaration,wraplength=950,justify="right",foreground="#23465B",padding=8).grid(row=12,column=0,columnspan=6,sticky="ew",pady=8)
+            ttk.Label(body,text="يعتمد الإذن بتوقيع: مسؤول العهدة والتسليم  |  المستلم  |  اعتماد الإدارة",font=("Segoe UI",10,"bold"),padding=5).grid(row=13,column=0,columnspan=6,sticky="ew")
+            def save():
+                try:
+                    items=[]
+                    for typ,desc,qty,specs,condition in item_rows:
+                        if not desc.get().strip(): continue
+                        type_code={"مركب":"BOAT","معدة":"EQUIPMENT","أخرى":"OTHER"}.get(typ.get(),"OTHER")
+                        items.append({"item_type":type_code,"item_description":desc.get().strip(),"quantity":float(qty.get() or 1),
+                            "specifications":specs.get(),"condition_at_exit":condition.get()})
+                    payload={k:v.get().strip() for k,v in vars_.items()}; payload["items"]=items
+                    result=db.add_asset_exit_permit(payload,self.user["user_id"])
+                    dlg.destroy(); refresh()
+                    messagebox.showinfo("تم تسجيل إذن الخروج",f"رقم الإذن: {result['permit_no']}\nعدد البنود: {result['items_count']}\nلم يتم إنشاء قيد محاسبي؛ الإذن سجل عهدة وتشغيل.",parent=win)
+                    self.print_asset_exit_document(result["permit_id"],"exit")
+                except Exception as exc: messagebox.showerror("تعذر حفظ إذن الخروج",str(exc),parent=dlg)
+            actions=ttk.Frame(dlg,padding=8); actions.pack(fill="x")
+            ttk.Button(actions,text="حفظ وطباعة إذن الخروج",command=save).pack(side="right",padx=4)
+            ttk.Button(actions,text="إغلاق",command=dlg.destroy).pack(side="left",padx=4)
+            apply_rtl_widget_tree(dlg)
+        def record_return():
+            selected=tree.selection()
+            if not selected: messagebox.showwarning("محضر العودة","حدد إذن خروج من السجل أولاً.",parent=win); return
+            permit_id=int(selected[0]); details=db.asset_exit_permit_details(permit_id); permit=details["permit"]
+            if permit["status"]!="OUT": messagebox.showwarning("محضر العودة","هذا الإذن تمت عودته أو إلغاؤه بالفعل.",parent=win); return
+            dlg=OarStandardToplevel(win); dlg.title(f"محضر عودة واستلام — {permit['permit_no']}"); dlg.geometry("900x560"); dlg.grab_set(); dlg.configure(bg="#EAF5FC")
+            ttk.Label(dlg,text=f"محضر عودة واستلام معدات ومراكب — {permit['permit_no']}",font=("Segoe UI",14,"bold"),padding=10).pack(fill="x")
+            body=ttk.Frame(dlg,padding=10); body.pack(fill="both",expand=True)
+            vars_={}
+            for i,(key,label,default) in enumerate((
+                ("return_date","تاريخ العودة",date.today().isoformat()),("return_time","وقت العودة",datetime.now().strftime("%H:%M")),
+                ("return_received_by","مسؤول العهدة المستلم",""),("return_receiver_name","اسم الشخص الذي أعاد العهدة",permit["receiver_name"]),
+                ("return_condition_summary","ملخص حالة العهدة عند العودة",""))):
+                ttk.Label(body,text=label).grid(row=i,column=1,sticky="e",padx=5,pady=4)
+                var=tk.StringVar(value=default); vars_[key]=var
+                ttk.Entry(body,textvariable=var,justify="right",width=48).grid(row=i,column=0,sticky="ew",padx=5,pady=4)
+            ttk.Label(body,text="الحالة عند العودة لكل بند",font=("Segoe UI",10,"bold")).grid(row=5,column=0,columnspan=2,sticky="e",pady=(12,4))
+            conditions={}
+            for idx,item in enumerate(details["items"]):
+                ttk.Label(body,text=f"{item['item_description']} (الكمية {item['quantity']:g})").grid(row=6+idx,column=1,sticky="e",padx=5,pady=3)
+                var=tk.StringVar(); conditions[str(item["item_id"])]=var
+                ttk.Entry(body,textvariable=var,justify="right",width=48).grid(row=6+idx,column=0,sticky="ew",padx=5,pady=3)
+            body.columnconfigure(0,weight=1)
+            def save_return():
+                try:
+                    data={k:v.get().strip() for k,v in vars_.items()}; data["conditions"]={k:v.get().strip() for k,v in conditions.items()}
+                    result=db.record_asset_exit_return(permit_id,data,self.user["user_id"])
+                    dlg.destroy(); refresh(); messagebox.showinfo("تم تسجيل العودة","تم حفظ محضر العودة وإعادة العهدة إلى الأكاديمية.",parent=win)
+                    self.print_asset_exit_document(permit_id,"return")
+                except Exception as exc: messagebox.showerror("تعذر حفظ محضر العودة",str(exc),parent=dlg)
+            actions=ttk.Frame(dlg,padding=8); actions.pack(fill="x")
+            ttk.Button(actions,text="حفظ وطباعة محضر العودة",command=save_return).pack(side="right",padx=4)
+            ttk.Button(actions,text="إغلاق",command=dlg.destroy).pack(side="left",padx=4)
+            apply_rtl_widget_tree(dlg)
+        def print_selected(mode):
+            selected=tree.selection()
+            if not selected: messagebox.showwarning("الطباعة","حدد إذنًا من السجل أولاً.",parent=win); return
+            self.print_asset_exit_document(int(selected[0]),mode)
+        actions=ttk.Frame(win,padding=8); actions.pack(fill="x")
+        ttk.Button(actions,text="إذن خروج جديد",command=new_permit).pack(side="right",padx=4)
+        ttk.Button(actions,text="محضر عودة / استلام",command=record_return).pack(side="right",padx=4)
+        ttk.Button(actions,text="طباعة إذن الخروج",command=lambda:print_selected("exit")).pack(side="right",padx=4)
+        ttk.Button(actions,text="طباعة محضر العودة",command=lambda:print_selected("return")).pack(side="right",padx=4)
+        ttk.Button(actions,text="عرض / تحديث",command=refresh).pack(side="right",padx=4)
+        ttk.Button(actions,text="تصدير Excel",command=lambda:self.export_treeview_xlsx(tree,"أذون خروج المراكب والمعدات")).pack(side="left",padx=4)
+        ttk.Button(actions,text="طباعة / PDF السجل",command=lambda:self.print_treeview(tree,"أذون خروج المراكب والمعدات")).pack(side="left",padx=4)
+        ttk.Button(actions,text="إغلاق",command=win.destroy).pack(side="left",padx=4)
+        status.bind("<<ComboboxSelected>>",lambda _e:refresh())
+        refresh(); apply_rtl_widget_tree(win)
+
+    def print_asset_exit_document(self, permit_id, mode="exit"):
+        """Open a print-ready, Arabic RTL exit permission or return minutes."""
+        import html, tempfile
+        data=db.asset_exit_permit_details(int(permit_id)); p=data["permit"]; items=data["items"]
+        esc=lambda x:html.escape(str(x or ""))
+        if mode=="return" and p["status"]!="RETURNED":
+            messagebox.showwarning("محضر العودة","لم يتم تسجيل عودة هذا الإذن بعد.",parent=self); return
+        if mode=="exit":
+            title=f"إذن خروج معدات ومراكب — {p['permit_no']}"
+            table_rows="".join(f"<tr><td>{i+1}</td><td>{esc(x['item_description'])}</td><td>{x['quantity']:g}</td><td>{esc(x['specifications'])}</td><td>{esc(x['condition_at_exit'])}</td></tr>" for i,x in enumerate(items))
+            body=f"""<h2>إذن خروج معدات ومراكب</h2><div class='grid'><div><b>تاريخ الخروج:</b> {esc(display_user_date(p['exit_date']))}</div><div><b>وقت الخروج:</b> {esc(p['exit_time'])}</div><div><b>الجهة المستلمة:</b> {esc(p['receiving_entity'])}</div><div><b>اسم المستلم:</b> {esc(p['receiver_name'])}</div><div><b>الرقم القومي:</b> {esc(p['national_id'])}</div><div><b>رقم التواصل:</b> {esc(p['contact_phone'])}</div><div><b>الوظيفة:</b> {esc(p['job_title'])}</div><div><b>الغرض من الخروج:</b> {esc(p['purpose'])}</div><div><b>التوجه:</b> {esc(p['destination'])}</div><div><b>مدة الاستخدام:</b> {esc(p['usage_duration'])}</div></div><table><thead><tr><th>م</th><th>بيان المركب / المعدة</th><th>العدد</th><th>مواصفات ومرفقات</th><th>الحالة عند الخروج</th></tr></thead><tbody>{table_rows}</tbody></table><p class='declaration'>أقر أنا الموقع أدناه باستلام المراكب والمعدات الموضحة أعلاه وأتعهد بالمحافظة عليها وإعادتها إلى الأكاديمية بعد الانتهاء من الغرض من استخدامها بالحالة التي تسلمتها عليها، مع إثبات أي تلف أو فقد فور حدوثه وتحمل المصروفات الناتجة عن ذلك أو تعويض الأكاديمية عن الضرر.</p><div class='signs'><div>مسؤول العهدة والتسليم<br/><br/>الاسم: ................................<br/>التوقيع: ...............................</div><div>المستلم<br/><br/>الاسم: ................................<br/>التوقيع: ...............................</div><div>اعتماد الإدارة<br/><br/>الاسم: ................................<br/>التوقيع: ...............................</div></div>"""
+        else:
+            title=f"محضر عودة واستلام معدات ومراكب — {p['permit_no']}"
+            table_rows="".join(f"<tr><td>{i+1}</td><td>{esc(x['item_description'])}</td><td>{x['quantity']:g}</td><td>{esc(x['condition_at_exit'])}</td><td>{esc(x['condition_at_return'])}</td></tr>" for i,x in enumerate(items))
+            body=f"""<h2>محضر عودة واستلام معدات ومراكب</h2><div class='grid'><div><b>رقم إذن الخروج:</b> {esc(p['permit_no'])}</div><div><b>تاريخ الخروج:</b> {esc(display_user_date(p['exit_date']))}</div><div><b>تاريخ العودة:</b> {esc(display_user_date(p['return_date']))}</div><div><b>وقت العودة:</b> {esc(p['return_time'])}</div><div><b>الجهة:</b> {esc(p['receiving_entity'])}</div><div><b>المستلم الأصلي:</b> {esc(p['receiver_name'])}</div><div><b>مسؤول استلام العهدة:</b> {esc(p['return_received_by'])}</div><div><b>الشخص الذي أعاد العهدة:</b> {esc(p['return_receiver_name'])}</div></div><table><thead><tr><th>م</th><th>بيان المركب / المعدة</th><th>العدد</th><th>الحالة عند الخروج</th><th>الحالة عند العودة</th></tr></thead><tbody>{table_rows}</tbody></table><p class='declaration'><b>ملخص الحالة والملاحظات:</b> {esc(p['return_condition_summary'])}</p><p>أثبت مسؤول العهدة استلام جميع البنود الموضحة أعلاه ومراجعة حالتها ومرفقاتها ومطابقتها لإذن الخروج. ويُثبت أي تلف أو فقد أو نقص في خانة الحالة عند العودة ويحال إلى الإدارة لاتخاذ اللازم.</p><div class='signs'><div>مسؤول العهدة المستلم<br/><br/>الاسم: ................................<br/>التوقيع: ...............................</div><div>الشخص الذي أعاد العهدة<br/><br/>الاسم: ................................<br/>التوقيع: ...............................</div><div>اعتماد الإدارة<br/><br/>الاسم: ................................<br/>التوقيع: ...............................</div></div>"""
+        doc=f"""<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><title>{esc(title)}</title><style>body{{font-family:Arial,sans-serif;margin:25px;color:#111;direction:rtl}}header{{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #123047;padding-bottom:12px}}h1{{font-size:19px;margin:0;color:#073B70}}h2{{text-align:center;margin:22px 0;color:#123047}}.small{{font-size:12px;color:#456}}.grid{{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:20px 0;font-size:13px}}table{{border-collapse:collapse;width:100%;margin:18px 0;font-size:12px}}th,td{{border:1px solid #666;padding:9px;text-align:center}}th{{background:#d9eaf5}}.declaration{{border:1px solid #888;padding:14px;line-height:2;margin-top:26px}}.signs{{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:45px;text-align:center;font-weight:bold}}@media print{{@page{{size:A4 portrait;margin:14mm}}}}</style><header><div><b>شركة أكوا لودو للرياضة</b><br/><span class='small'>Oar N Sail Academy</span></div><div><h1>OARSAIL PLATINUM 2026</h1><span class='small'>رقم الإذن: {esc(p['permit_no'])}</span></div></header>{body}<script>window.onload=()=>window.print()</script></html>"""
+        fd,path=tempfile.mkstemp(prefix="oarsail_asset_exit_",suffix=".html")
+        with os.fdopen(fd,"w",encoding="utf-8") as f:f.write(doc)
+        webbrowser.open(Path(path).as_uri())
 
     def show_cash_bank_movement_report(self, date_from, date_to):
         """Posted journal movement for cash and bank ledgers; not presented as a formal IAS cash-flow statement."""

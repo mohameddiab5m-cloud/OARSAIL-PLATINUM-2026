@@ -7,8 +7,8 @@ class Stage284UnifiedReportsCenterTests(unittest.TestCase):
     def test_report_center_has_named_categories_and_direct_report_buttons(self):
         source = (ROOT / "src" / "app.py").read_text(encoding="utf-8")
         for category in (
-            "المالية والقوائم", "الصندوق والتحصيل", "الأنشطة الرياضية",
-            "الكباتن والمراكب", "الأطراف والرقابة", "الأصول والمخزون"
+            "التقارير المالية والمحاسبية", "الصندوق والتحصيل", "تقارير التشغيل المباشر",
+            "تقارير التشغيل غير المباشر والإدارية", "الكباتن والمراكب", "الأطراف والرقابة", "الأصول والمخزون"
         ):
             self.assertIn(category, source)
         self.assertIn("report_catalog = {", source)
@@ -54,7 +54,7 @@ class Stage284UnifiedReportsCenterTests(unittest.TestCase):
         app = (ROOT / "src" / "app.py").read_text(encoding="utf-8")
         self.assertEqual(version, (ROOT / "VERSION.txt").read_text(encoding="utf-8").strip())
         self.assertIn(f'#define MyAppVersion "{version}"', installer)
-        self.assertIn("APP_STAGE = 369", app)
+        self.assertIn("APP_STAGE = 406", app)
 
 
 class Stage284ApprovedOwnerReportTotalsTests(unittest.TestCase):

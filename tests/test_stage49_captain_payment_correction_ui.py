@@ -13,7 +13,8 @@ class Stage49CaptainCorrectionUITests(unittest.TestCase):
         block=self.source[self.source.index('    def correct_selected_captain_payment('):self.source.index('    def correct_selected_subscription_sale(')]
         self.assertIn('db.correct_captain_payment(payment_id,changes',block)
         self.assertIn('"payment_account_code":"101"',block)
-        self.assertIn('result[\'updated_journal_ids\'][0]',block)
+        self.assertIn("result['reversal_journal_ids'][0]",block)
+        self.assertIn("result['replacement_journal_ids'][0]",block)
     def test_cancellation_routes_through_audited_reversal_service(self):
         self.assertIn('db.cancel_captain_payment(payment_id',self.source)
         self.assertIn('إلغاء صرف الأجر المحدد بقيد عكسي',self.source)

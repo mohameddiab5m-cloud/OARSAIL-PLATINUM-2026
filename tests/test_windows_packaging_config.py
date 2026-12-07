@@ -16,6 +16,13 @@ class WindowsPackagingConfigTests(unittest.TestCase):
         self.assertIn('--collect-all pyodbc', script)
         self.assertIn('--hidden-import pyodbc', script)
 
+    def test_pyinstaller_bundles_fixed_asset_inventory_review_seed(self):
+        script = (ROOT / 'build_windows.bat').read_text(encoding='utf-8')
+        database = (ROOT / 'src' / 'database.py').read_text(encoding='utf-8')
+        self.assertIn('--add-data "data;data"', script)
+        self.assertIn('data" / "asset_inventory_review_seed.json"', database)
+        self.assertTrue((ROOT / 'data' / 'asset_inventory_review_seed.json').is_file())
+
     def test_build_runs_pytest_suite_and_declares_pytest_dependency(self):
         script = (ROOT / 'build_windows.bat').read_text(encoding='utf-8')
         requirements = (ROOT / 'requirements-build.txt').read_text(encoding='utf-8')
@@ -40,6 +47,21 @@ class WindowsPackagingConfigTests(unittest.TestCase):
         self.assertIn(version,guide)
         self.assertIn(f"Stage{match.group(1)}",guide)
         self.assertNotIn('71.7.4', guide)
+
+
+    def test_final_release_launcher_and_handoff_use_current_stage(self):
+        import re
+        app = (ROOT / 'src' / 'app.py').read_text(encoding='utf-8')
+        build = (ROOT / 'build_windows.bat').read_text(encoding='utf-8-sig')
+        launcher = (ROOT / 'RUN_FINAL_WINDOWS_RELEASE.bat').read_text(encoding='utf-8-sig')
+        guide = (ROOT / 'docs' / 'WINDOWS_RELEASE_HANDOFF_AR.md').read_text(encoding='utf-8')
+        stage = re.search(r'APP_STAGE = (\d+)', app).group(1)
+        version = (ROOT / 'VERSION.txt').read_text(encoding='utf-8').strip()
+        self.assertIn(f'Stage{stage}', launcher)
+        self.assertIn(f'Stage{stage}', guide)
+        self.assertIn(version, guide)
+        self.assertNotIn('Stage363 / 71.9.145', launcher + guide)
+        self.assertIn(f'Stage {stage}', build)
 
     def test_build_requires_python_311_x64(self):
         script = (ROOT / 'build_windows.bat').read_text(encoding='utf-8')

@@ -19,7 +19,7 @@ class GlobalEditingAndTypographyTests(unittest.TestCase):
 
     def test_data_entry_fields_are_explicitly_editable_and_focusable(self):
         self.assertIn('ttk.Entry(row,width=field_width,justify="right",state="normal",takefocus=True,font=("Segoe UI",10))', self.source)
-        self.assertIn('ttk.Combobox(row,values=opts,state="readonly",width=38,justify="right",takefocus=True)', self.source)
+        self.assertIn('w=ttk.Combobox(row,values=opts,state=("normal" if free_name_field else "readonly"),', self.source)
         self.assertIn('takefocus=True,state="normal"', self.source)
         self.assertIn('label="لصق"', self.source)
 

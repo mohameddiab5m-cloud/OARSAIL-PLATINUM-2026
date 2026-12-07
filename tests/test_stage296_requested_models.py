@@ -117,7 +117,8 @@ class Stage296RequestedModelsTests(unittest.TestCase):
 
     def test_app_wires_direct_kayak_name_choices_and_home_transport_button(self):
         app_text = (ROOT / "src" / "app.py").read_text(encoding="utf-8")
-        self.assertIn('["عملاء كاياك نقدي","عملاء كاياك وفرها","عملاء كاياك تريبس"]', app_text)
+        self.assertIn('kayak_name_defaults=["عملاء كاياك نقدي","عملاء كاياك وفرها"] if is_kayak else []', app_text)
+        self.assertNotIn('kayak_name_defaults=["عملاء كاياك نقدي","عملاء كاياك وفرها","عملاء كاياك تريبس"]', app_text)
         self.assertIn('("الانتقالات وبدلات المواصلات","expenses","transport_allowance")', app_text)
         self.assertIn('"transport_allowance":self.show_transport_allowance_form', app_text)
         self.assertIn("def show_transport_allowance_form(self):", app_text)

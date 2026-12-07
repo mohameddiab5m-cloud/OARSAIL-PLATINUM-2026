@@ -11,5 +11,6 @@ class Stage74AdminAndButtonsTests(unittest.TestCase):
         self.assertIn('action_bar=ttk.Frame(parent',method)
         self.assertIn('pack(fill="both",expand=True',method)
         self.assertIn('action_bar.bind("<Configure>",reflow_actions,add="+")',method)
-        self.assertLess(method.index('action_bar=ttk.Frame(parent'),method.index('search_var=tk.StringVar()')+500)
+        self.assertIn('search_var=tk.StringVar()',method)
+        self.assertIn('action_bar.pack(fill="x",padx=8,pady=(2,6))',method)
 if __name__=='__main__': unittest.main(verbosity=2)

@@ -27,17 +27,18 @@ class MonthlyActivityRegistryTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_kayak_registry_separates_revenue_accrual_and_actual_daily_payment(self):
+    def test_kayak_registry_shows_immediate_operation_pay_and_suppresses_duplicate_payout(self):
         revenue_id = db.add_revenue({
             "revenue_date": "2026-06-12", "activity_id": self.kayak_activity,
             "description": "تشغيل كاياك", "customer_name": "عميل السجل",
             "total_amount": 300, "cash_amount": 300,
         }, 1, self.path)
         db.record_kayak_captain_rates(revenue_id, "Yacht Drive", 2, [self.captain], 1, self.path, rate_value=30)
-        db.add_captain_payment({
-            "payment_date": "2026-06-12", "captain_id": self.captain,
-            "wage_type": "KAYAK_DAILY", "amount": 30, "payment_account_code": "101",
-        }, 1, self.path)
+        with db.get_connection(self.path) as c:
+            auto_payment = c.execute("SELECT payment_id,revenue_id,amount FROM captain_payments WHERE wage_type='KAYAK_DAILY' AND captain_id=?", (self.captain,)).fetchone()
+            self.assertIsNotNone(auto_payment)
+            self.assertEqual(int(auto_payment["revenue_id"]), revenue_id)
+            self.assertEqual(float(auto_payment["amount"]), 30.0)
 
         result = db.monthly_activity_registry("KAYAKING", "2026-06-01", "2026-06-30", self.path, date_basis="operation")
         self.assertEqual(len(result["operations"]), 1)
@@ -45,8 +46,7 @@ class MonthlyActivityRegistryTests(unittest.TestCase):
         self.assertEqual(result["operations"][0]["captain_wages_accrued"], 30)
         self.assertEqual(len(result["accruals"]), 1)
         self.assertEqual(result["accruals"][0]["captain_name"], "كابتن السجل")
-        self.assertEqual(len(result["payments"]), 1)
-        self.assertEqual(result["payments"][0]["amount"], 30)
+        self.assertEqual(len(result["payments"]), 0)
         self.assertEqual(result["latest_operation"]["revenue_id"], revenue_id)
         self.assertEqual(result["latest_revenue"]["revenue_id"], revenue_id)
         self.assertTrue(result["operations"][0]["recorded_at"])

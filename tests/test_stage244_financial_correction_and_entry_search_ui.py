@@ -35,7 +35,7 @@ class Stage244UiTests(unittest.TestCase):
     def test_expense_form_is_wider_and_searchable(self):
         app=(ROOT/"src"/"app.py").read_text(encoding="utf-8")
         start=app.index('    def add_expense(self):')
-        end=app.index('    def add_boat_rental_expense(self):',start)
+        end=app.index('    def add_boat_rental_expense(self, parent=None, on_saved=None):',start)
         block=app[start:end]
         self.assertIn('width=1000',block)
         self.assertIn('combo_editable',block)

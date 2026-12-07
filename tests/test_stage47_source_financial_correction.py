@@ -1,6 +1,10 @@
 import sys, tempfile, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+import sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
 import database as db
 
 class SourceFinancialCorrectionTests(unittest.TestCase):
@@ -21,6 +25,9 @@ class SourceFinancialCorrectionTests(unittest.TestCase):
             'expense_account_code':'6200'},1,self.path)
     def tearDown(self): self.tmp.cleanup()
     def test_revenue_source_and_journal_corrected_atomically(self):
+        with db.get_connection(self.path) as c:
+            original=c.execute("SELECT journal_id,journal_date,description FROM journal_entries WHERE transaction_type='REVENUE' AND reference_id=?",(self.revenue,)).fetchone()
+            original_lines=[tuple(r) for r in c.execute('SELECT account_code,debit,credit FROM journal_lines WHERE journal_id=? ORDER BY line_id',(original['journal_id'],))]
         result=db.correct_source_financial_record('REVENUE',self.revenue,
             {'total_amount':400,'cash_amount':300,'bank_amount':100,'revenue_date':'2026-11-12'},
             '2026-11-14','تصحيح إجمالي التحصيل',1,self.path)
@@ -30,8 +37,14 @@ class SourceFinancialCorrectionTests(unittest.TestCase):
             self.assertEqual(c.execute("SELECT COUNT(*) FROM journal_entries WHERE transaction_type='REVENUE' AND reference_id=?",(self.revenue,)).fetchone()[0],1)
             self.assertEqual(result['reversal_journal_ids'],[])
             self.assertEqual(result['replacement_journal_ids'],[])
-            self.assertEqual(len(result['updated_journal_ids']),1)
-            for jid in result['updated_journal_ids']:
+            self.assertEqual(result['updated_journal_ids'],[int(original['journal_id'])])
+            retained=c.execute('SELECT journal_date,description FROM journal_entries WHERE journal_id=?',(original['journal_id'],)).fetchone()
+            self.assertEqual(retained['journal_date'],'2026-11-12')
+            self.assertEqual(retained['description'],original['description'])
+            retained_lines=[tuple(r) for r in c.execute('SELECT account_code,debit,credit FROM journal_lines WHERE journal_id=? ORDER BY line_id',(original['journal_id'],))]
+            self.assertNotEqual(retained_lines,original_lines)
+            self.assertEqual(sum(x[1] for x in retained_lines),sum(x[2] for x in retained_lines))
+            for jid in result['replacement_journal_ids']:
                 totals=c.execute('SELECT SUM(debit),SUM(credit) FROM journal_lines WHERE journal_id=?',(jid,)).fetchone()
                 self.assertAlmostEqual(totals[0],totals[1],places=2)
         self.assertEqual(len(db.source_financial_correction_history('REVENUE',self.revenue,self.path)),1)
@@ -49,7 +62,7 @@ class SourceFinancialCorrectionTests(unittest.TestCase):
             self.assertEqual(result['replacement_journal_ids'],[])
             self.assertEqual(len(result['updated_journal_ids']),1)
             self.assertEqual(c.execute("SELECT COUNT(*) FROM journal_entries WHERE transaction_type='REVENUE' AND reference_id=?",(self.revenue,)).fetchone()[0],1)
-            self.assertEqual(c.execute("SELECT journal_date FROM journal_entries WHERE transaction_type='REVENUE' AND reference_id=?",(self.revenue,)).fetchone()[0],'2026-06-11')
+            self.assertEqual(c.execute("SELECT journal_date FROM journal_entries WHERE journal_id=?",(result['updated_journal_ids'][0],)).fetchone()[0],'2026-06-11')
 
     def test_expense_source_and_journal_corrected(self):
         result=db.correct_source_financial_record('EXPENSE',self.expense,
@@ -144,6 +157,18 @@ class Stage252FinancialCorrectionSafetyTests(unittest.TestCase):
             'revenue_account_code':self.account},1,self.path)
         with self.assertRaises(PermissionError):
             db.correct_source_financial_record('REVENUE',rid,{'description':'محاولة مستخدم'},'2026-11-14','',self.operator,self.path)
+    def test_revenue_amount_correction_requires_reversing_dependent_waffarha_collections_first(self):
+        rid=db.add_revenue({'revenue_date':'2026-11-10','activity_id':self.activity,'description':'إيراد مرتبط بتحصيل',
+            'total_amount':1000,'cash_amount':0,'bank_amount':0,'vodafone_amount':0,'waffarha_amount':1000,
+            'revenue_account_code':self.account},1,self.path)
+        db.add_waffarha_collection({'collection_date':'2026-11-11','revenue_id':rid,'amount':300,
+            'bank_account_code':'102'},1,self.path)
+        with self.assertRaisesRegex(ValueError,'عكس التحصيلات والمردودات التابعة'):
+            db.correct_source_financial_record('REVENUE',rid,{'total_amount':900,'waffarha_amount':900},
+                '2026-11-14','تصحيح بعد التحصيل',1,self.path)
+        with db.get_connection(self.path) as c:
+            self.assertEqual(c.execute('SELECT total_amount FROM revenues WHERE revenue_id=?',(rid,)).fetchone()[0],1000)
+
     def test_waffarha_correction_keeps_ten_percent_commission_balanced(self):
         rid=db.add_revenue({'revenue_date':'2026-11-10','activity_id':self.activity,'description':'وفرها',
             'total_amount':1000,'cash_amount':0,'bank_amount':0,'vodafone_amount':0,'waffarha_amount':1000,

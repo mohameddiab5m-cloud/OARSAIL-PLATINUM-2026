@@ -9,7 +9,7 @@ class Stage48FinancialCorrectionUITests(unittest.TestCase):
         self.assertIn('self.delete_selected_record("EXPENSE")',self.source)
         self.assertNotIn('("مركز التصحيح المالي",',self.source)
     def test_delete_confirmation_explains_linked_posting_removal_without_reversal(self):
-        self.assertIn('دون إنشاء قيد عكسي أو بديل',self.source)
+        self.assertIn('لن يُنشأ قيد عكسي',self.source)
         self.assertIn('db.delete_financial_source',self.source)
     def test_financial_correction_history_not_exposed_as_workspace_action(self):
         self.assertNotIn('def financial_corrections_page(',self.source)

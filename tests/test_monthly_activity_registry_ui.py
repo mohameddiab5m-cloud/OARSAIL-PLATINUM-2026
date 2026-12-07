@@ -30,15 +30,21 @@ class MonthlyActivityRegistryUITests(unittest.TestCase):
         self.assertIn('self.print_treeview(tree,report_title)', block)
         self.assertIn('self.preview_treeview(tree,report_title)', block)
 
-    def test_kayak_accrued_wages_are_not_double_counted_in_report_totals(self):
+    def test_kayak_operation_rates_are_counted_as_paid_not_accrued(self):
         block = self.app[
             self.app.index("    def show_monthly_activity_registry(self, activity_code):"):
             self.app.index("    def show_activity_wage_ratio_report(")
         ]
         operation_loop = block[block.index('for row in data["operations"]:'):block.index('for row in data["accruals"]:')]
         accrual_loop = block[block.index('for row in data["accruals"]:'):block.index('for row in data["payments"]:')]
+        # Kayak rates are paid at the moment the operation is recorded: the
+        # operational assignment must increase paid wages and never an accrued
+        # balance. Rowing monthly rates retain their separate payroll flow.
         self.assertNotIn('total_accrued+=wage', operation_loop)
-        self.assertIn('total_accrued+=float(row["rate"] or 0)', accrual_loop)
+        self.assertIn('total_paid+=rate_amount', accrual_loop)
+        self.assertIn('total_accrued+=rate_amount', accrual_loop)
+        self.assertIn('if code=="KAYAKING":', accrual_loop)
+        self.assertIn('"remaining_amount":0', self.database)
 
     def test_registry_separates_accrued_wages_from_actual_payments(self):
         self.assertIn('"accruals": accruals', self.database)

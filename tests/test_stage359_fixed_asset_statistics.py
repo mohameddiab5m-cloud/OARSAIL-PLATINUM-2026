@@ -1,3 +1,7 @@
+import sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
 import database as db
 
 
@@ -52,3 +56,28 @@ def test_asset_statistics_does_not_add_unowned_equipment_to_asset_cost(tmp_path)
     assert report['acquisition_cost'] == 0
     assert report['market_value'] == 0
     assert report['equipment_quantity'] == 12
+
+
+def test_asset_statistics_exposes_historical_unit_purchase_price_and_current_condition(tmp_path):
+    path = tmp_path / 'asset_unit_cost.sqlite'
+    db.initialize(path)
+    with db.get_connection(path) as c:
+        c.execute('DELETE FROM fixed_asset_valuations')
+        c.execute('DELETE FROM fixed_asset_disposals')
+        c.execute('DELETE FROM fixed_asset_maintenance')
+        c.execute('DELETE FROM fixed_assets')
+    created = db.register_fixed_asset({
+        'asset_code': 'UNIT-PRICE-1', 'asset_name': 'قارب كاياك', 'category': 'قوارب',
+        'quantity': 4, 'acquisition_date': '2024-05-10', 'acquisition_cost': 80000,
+        'market_value': 70000, 'valuation_date': '2026-12-01',
+        'condition_status': 'يحتاج صيانة', 'asset_account_code': '1501',
+        'depreciation_account_code': '1591', 'depreciation_expense_account_code': '5600',
+        'posting_mode': 'OPEN', 'useful_life_months': 120,
+    }, None, path)
+    report = db.fixed_asset_statistics('2026-12-03', path)
+    asset = next(a for a in report['assets'] if a['asset_id'] == created['asset_id'])
+    assert asset['acquisition_date'] == '2024-05-10'
+    assert asset['quantity'] == 4
+    assert asset['acquisition_cost'] == 80000
+    assert asset['unit_acquisition_cost'] == 20000
+    assert asset['current_condition'] == 'يحتاج صيانة'

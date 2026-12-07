@@ -1,4 +1,8 @@
 import sqlite3
+import sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
 import database as db
 
 
@@ -9,17 +13,16 @@ def make_voucher(path):
         "cash_account_code":"101","offset_account_code":"203"},None,path)
 
 
-def test_cancel_voucher_preserves_original_and_posts_balanced_reversal(tmp_path):
+def test_cancel_voucher_preserves_original_and_deactivates_it(tmp_path):
     path=tmp_path/'treasury_cancel.sqlite'; item=make_voucher(path)
     result=db.cancel_treasury_voucher(item['voucher_id'],'2026-11-25','تسجيل تجريبي خاطئ',None,path)
     row=db.list_treasury_vouchers(path=path)[0]
     assert row['status']=='VOID'
     assert result['original_journal_id']==item['journal_id']
     con=sqlite3.connect(path)
-    assert con.execute('SELECT is_posted FROM journal_entries WHERE journal_id=?',(item['journal_id'],)).fetchone()[0]==1
-    d,c=con.execute('SELECT SUM(debit),SUM(credit) FROM journal_lines WHERE journal_id=?',(result['reversal_journal_id'],)).fetchone()
-    assert round(d,2)==round(c,2)==275
-    assert con.execute("SELECT COUNT(*) FROM journal_corrections WHERE original_journal_id=?",(item['journal_id'],)).fetchone()[0]==1
+    assert con.execute('SELECT is_posted FROM journal_entries WHERE journal_id=?',(item['journal_id'],)).fetchone()[0]==0
+    assert result['reversal_journal_id'] is None
+    assert con.execute("SELECT COUNT(*) FROM journal_entries WHERE transaction_type='REVERSAL'").fetchone()[0]==0
     con.close()
 
 

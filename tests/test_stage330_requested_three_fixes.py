@@ -3,7 +3,7 @@ ROOT=Path(__file__).resolve().parents[1]
 
 def test_rowing_monthly_amount_fields_auto_fill_from_recorded_session_rates():
     source=(ROOT/'src'/'app.py').read_text(encoding='utf-8')
-    assert 'أجر التجديف الشهري يُدخل بالقيمة المعتمدة التي تم صرفها فعليًا نقدًا' in source
+    assert 'أجر التجديف الشهري فقط' in source and 'أجر الكاياك يُصرف نقدًا تلقائيًا عند تسجيل ريت كل عملية' in source
     assert 'payroll=db.rowing_monthly_payroll(month_label)' in source
     assert 'av.set(f"{amount:.2f}")' in source
     assert 'لا يُنشأ قيد مديونية أثناء تسجيل الجلسات' in source
@@ -32,6 +32,10 @@ def test_stage330_release_identity_matches_application_build_and_installer():
     build=(ROOT/'build_windows.bat').read_text(encoding='utf-8-sig')
     installer=(ROOT/'installer'/'OarSailPro.iss').read_text(encoding='utf-8-sig')
     version=(ROOT/'VERSION.txt').read_text(encoding='utf-8').strip()
-    assert 'APP_STAGE = 369' in app
-    assert 'Stage 369' in build
+    import re
+    stage_match=re.search(r'^APP_STAGE\s*=\s*(\d+)', app, re.M)
+    assert stage_match, 'Application stage is missing'
+    stage=stage_match.group(1)
+    assert f'Stage {stage}' in build, 'Build script stage is not aligned with the application'
+    assert f"APP_STAGE = {stage}" in build, 'Build preflight does not validate the current application stage'
     assert f'#define MyAppVersion "{version}"' in installer

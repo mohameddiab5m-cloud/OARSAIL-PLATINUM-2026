@@ -32,8 +32,9 @@ class Stage124CaptainPaymentClipboardTests(unittest.TestCase):
         self.assertIn('"captain_id":captain_id', self.payment_block)
 
     def test_wage_type_and_cash_account_are_validated(self):
-        self.assertIn('wage_type_labels={"أجر كاياك يومي":"KAYAK_DAILY","أجر تجديف شهري":"ROWING_MONTHLY"}', self.payment_block)
-        self.assertIn('if wage_type not in {"KAYAK_DAILY","ROWING_MONTHLY"}', self.payment_block)
+        self.assertIn('wage_type_labels={"أجر تجديف شهري":"ROWING_MONTHLY"}', self.payment_block)
+        self.assertIn('if wage_type != "ROWING_MONTHLY"', self.payment_block)
+        self.assertIn('أجور الكاياك تُصرف تلقائيًا مع كل عملية تشغيل', self.payment_block)
         self.assertIn("cash=c.execute(\"SELECT account_code,account_name FROM accounts WHERE account_code='101' AND is_active=1\")", self.payment_block)
         self.assertIn('if account_var.get()!=f"نقدي فقط – {cash_label}":', self.payment_block)
         self.assertIn('"payment_account_code":"101"', self.payment_block)

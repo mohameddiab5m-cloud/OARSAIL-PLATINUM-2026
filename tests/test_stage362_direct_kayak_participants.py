@@ -10,7 +10,7 @@ def test_direct_kayak_revenue_collects_real_participant_count():
     form = APP[start:end]
     assert 'participants_var=tk.StringVar(value="1")' in form
     assert 'field(content,"عدد الأفراد",participants_var' in form
-    assert 'else int(participants_var.get() or 0)' in form
+    assert 'elif is_kayak:' in form and 'participants=int(participants_var.get() or 0)' in form
     assert 'participants_var.set("1")' in form
 
 

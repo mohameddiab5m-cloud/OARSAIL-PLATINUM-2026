@@ -11,10 +11,10 @@ if not exist "VERSION.txt" (
   goto :fail
 )
 set /p APP_VERSION=<VERSION.txt
-echo Version %APP_VERSION% - Stage 369
+echo Version %APP_VERSION% - Stage 406
 echo ============================================
 echo.
-python -c "from pathlib import Path; v=Path('VERSION.txt').read_text(encoding='utf-8').strip(); iss=Path('installer/OarSailPro.iss').read_text(encoding='utf-8-sig'); app=Path('src/app.py').read_text(encoding='utf-8'); assert f'#define MyAppVersion \"{v}\"' in iss, 'Installer version mismatch'; assert 'current_app_version()' in app and 'VERSION.txt' in app, 'Application version is not file-driven'; assert 'APP_STAGE = 369' in app, 'Application stage mismatch'; assert 'Stage 369' in Path('build_windows.bat').read_text(encoding='utf-8-sig'), 'Build stage mismatch'"
+python -c "from pathlib import Path; v=Path('VERSION.txt').read_text(encoding='utf-8').strip(); iss=Path('installer/OarSailPro.iss').read_text(encoding='utf-8-sig'); app=Path('src/app.py').read_text(encoding='utf-8'); assert f'#define MyAppVersion \"{v}\"' in iss, 'Installer version mismatch'; assert 'current_app_version()' in app and 'VERSION.txt' in app, 'Application version is not file-driven'; assert 'APP_STAGE = 406' in app, 'Application stage mismatch'; assert 'Stage 406' in Path('build_windows.bat').read_text(encoding='utf-8-sig'), 'Build stage mismatch'; assert 'Stage406' in Path('RUN_FINAL_WINDOWS_RELEASE.bat').read_text(encoding='utf-8-sig'), 'Release launcher stage mismatch'; assert f'Stage406 / {v}' in Path('WINDOWS_RELEASE_HANDOFF_AR.md').read_text(encoding='utf-8'), 'Release handoff identity mismatch'"
 if errorlevel 1 (
   echo ERROR: Application, installer, and VERSION.txt are not aligned.
   goto :fail
@@ -24,12 +24,20 @@ if not exist "release\" md "release"
 rem Keep the last published installer untouched until the new candidate passes verification.
 if exist "release\staging" rmdir /s /q "release\staging"
 md "release\staging"
-if exist "release\OarSailPro_Windows_x64.zip" del /q "release\OarSailPro_Windows_x64.zip"
-if exist "release\SHA256SUMS.txt" del /q "release\SHA256SUMS.txt"
 if not exist "release\" (
   echo ERROR: Could not create release folder.
   goto :fail
 )
+
+rem Validate critical build inputs before running tools or touching published artifacts.
+for %%F in ("src\app.py" "seed\OarSailPro.sqlite" "assets\OARSAIL_PLATINUM_2026_Registration.ico" "installer\OarSailPro.iss" "verify_windows_release.py") do (
+  if not exist "%%~F" (
+    echo ERROR: Required build input is missing: %%~F
+    goto :fail
+  )
+)
+python -c "import sqlite3; c=sqlite3.connect('file:seed/OarSailPro.sqlite?mode=ro',uri=True); assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'; expected={'customers':274,'captains':19,'boats':18,'accounts':36,'subscription_plans':4}; actual={t:c.execute('SELECT COUNT(*) FROM '+t).fetchone()[0] for t in expected}; assert actual==expected, (expected,actual); print('Seed database integrity and row counts: OK')"
+if errorlevel 1 goto :fail
 
 where py >nul 2>nul
 if errorlevel 1 (
@@ -92,7 +100,7 @@ echo.
 echo Building the application with PyInstaller...
 if exist "dist\OarSailPro" rmdir /s /q "dist\OarSailPro"
 if exist "build\OarSailPro" rmdir /s /q "build\OarSailPro"
-python -m PyInstaller --noconfirm --clean --windowed --name OarSailPro --onedir --icon "assets\OARSAIL_PLATINUM_2026_Registration.ico" --paths src --add-data "assets;assets" --add-data "docs;docs" --add-data "seed;seed" --add-data "VERSION.txt;." --collect-all PIL --collect-all openpyxl --collect-all pyodbc --hidden-import pyodbc src\app.py > "build_pyinstaller.log" 2>&1
+python -m PyInstaller --noconfirm --clean --windowed --name OarSailPro --onedir --icon "assets\OARSAIL_PLATINUM_2026_Registration.ico" --paths src --add-data "assets;assets" --add-data "docs;docs" --add-data "seed;seed" --add-data "data;data" --add-data "VERSION.txt;." --collect-all PIL --collect-all openpyxl --collect-all pyodbc --hidden-import pyodbc src\app.py > "build_pyinstaller.log" 2>&1
 if errorlevel 1 (
   echo ERROR: PyInstaller failed. Details: build_pyinstaller.log
   type "build_pyinstaller.log"
@@ -111,12 +119,12 @@ if not exist "dist\OarSailPro\OarSailPro.exe" (
 
 rem Package the complete onedir application. The EXE depends on sibling runtime files.
 echo Packaging complete Windows application folder...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Compress-Archive -Path 'dist\OarSailPro\*' -DestinationPath 'release\OarSailPro_Windows_x64.zip' -Force"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Compress-Archive -Path 'dist\OarSailPro\*' -DestinationPath 'release\staging\OarSailPro_Windows_x64.zip' -Force"
 if errorlevel 1 (
   echo ERROR: Could not package the complete application folder.
   goto :fail
 )
-if not exist "release\OarSailPro_Windows_x64.zip" (
+if not exist "release\staging\OarSailPro_Windows_x64.zip" (
   echo ERROR: Complete application ZIP is missing.
   goto :fail
 )
@@ -158,19 +166,26 @@ if not exist "verify_windows_release.py" (
   echo ERROR: Release verifier is missing.
   goto :fail
 )
-python verify_windows_release.py --setup-path "release\staging\OARSAIL_PLATINUM_2026_Setup.exe"
+python verify_windows_release.py --setup-path "release\staging\OARSAIL_PLATINUM_2026_Setup.exe" --app-zip-path "release\staging\OarSailPro_Windows_x64.zip"
 if errorlevel 1 (
   echo ERROR: Release verification failed. Existing published Setup.exe was preserved.
   goto :fail
 )
+copy /y "release\staging\OarSailPro_Windows_x64.zip" "release\OarSailPro_Windows_x64.new.zip" >nul
+if errorlevel 1 goto :fail
 copy /y "release\staging\OARSAIL_PLATINUM_2026_Setup.exe" "release\OARSAIL_PLATINUM_2026_Setup.new.exe" >nul
+if errorlevel 1 goto :fail
+move /y "release\OarSailPro_Windows_x64.new.zip" "release\OarSailPro_Windows_x64.zip" >nul
 if errorlevel 1 goto :fail
 move /y "release\OARSAIL_PLATINUM_2026_Setup.new.exe" "release\OARSAIL_PLATINUM_2026_Setup.exe" >nul
 if errorlevel 1 goto :fail
 
-echo Creating SHA256 manifest...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$files=@('release\OARSAIL_PLATINUM_2026_Setup.exe','release\OarSailPro_Windows_x64.zip'); $lines=foreach($f in $files){$h=Get-FileHash -Algorithm SHA256 -LiteralPath $f; '{0}  {1}' -f $h.Hash,(Split-Path $f -Leaf)}; Set-Content -LiteralPath 'release\SHA256SUMS.txt' -Value $lines -Encoding ASCII"
-if errorlevel 1 goto :fail
+rem Publish SHA-256 checksums for the portable app and verified installer.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$files=@('release\OarSailPro_Windows_x64.zip','release\OARSAIL_PLATINUM_2026_Setup.exe'); $lines=foreach($f in $files){ if(-not (Test-Path $f)){ throw ('Missing release artifact: '+$f) }; $h=Get-FileHash -Algorithm SHA256 $f; ($h.Hash + '  ' + [IO.Path]::GetFileName($f)) }; $lines | Set-Content -Encoding ASCII 'release\SHA256SUMS.txt'"
+if errorlevel 1 (
+  echo ERROR: Could not create release SHA256 manifest.
+  goto :fail
+)
 if not exist "release\SHA256SUMS.txt" goto :fail
 
 echo.

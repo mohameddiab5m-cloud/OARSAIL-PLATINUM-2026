@@ -35,7 +35,7 @@ def test_standard_form_has_aligned_labels_visible_footer_and_wider_date_fields()
     assert 'widget.bind("<MouseWheel>",scroll_form,add="+")' in block
     assert 'self.bind("<Control-s>"' in block
     assert 'footer.pack(side="bottom",fill="x")' in block
-    assert 'command=lambda:on_save(self.values(),self)' in block
+    assert 'command=guarded_save' in block
     assert 'command=self.destroy' in block
 
 
@@ -55,9 +55,9 @@ def test_all_register_pages_get_selection_detail_copy_refresh_and_output_control
 def test_financial_register_deletion_actions_are_not_offered_for_unsupported_sources():
     source = APP.read_text(encoding="utf-8")
     assert 'acts=[("بيع اشتراك",self.add_subscription),("تسجيل جلسة",self.add_attendance)' in source
-    assert 'acts=[("تسجيل تحصيل",self.add_collection),("عرض تفاصيل التحصيل المحدد",self.show_selected_workspace_record)]' in source
-    assert 'acts=[("تحويل جديد",self.add_transfer),("عرض تفاصيل التحويل المحدد",self.show_selected_workspace_record)]' in source
-    assert 'acts=[("مردود جديد",self.add_refund),("عرض تفاصيل المردود المحدد",self.show_selected_workspace_record)]' in source
+    assert 'acts=[("تسجيل تحصيل",self.add_collection),("إلغاء التحصيل المحدد بقيد عكسي",lambda:self.cancel_selected_financial_source("WAFFARHA_COLLECTION")),("عرض تفاصيل التحصيل المحدد",self.show_selected_workspace_record)]' in source
+    assert 'acts=[("تحويل جديد",self.add_transfer),("إلغاء التحويل المحدد بقيد عكسي",lambda:self.cancel_selected_financial_source("TRANSFER")),("عرض تفاصيل التحويل المحدد",self.show_selected_workspace_record)]' in source
+    assert 'acts=[("مردود جديد",self.add_refund),("إلغاء المردود المحدد بقيد عكسي",lambda:self.cancel_selected_financial_source("REFUND")),("عرض تفاصيل المردود المحدد",self.show_selected_workspace_record)]' in source
     assert 'supported={"REVENUE","EXPENSE"}' in source
 
 
@@ -65,10 +65,12 @@ def test_reports_screen_defaults_to_current_month_and_keeps_output_table_visible
     source = APP.read_text(encoding="utf-8")
     block = source[source.index("    def reports_tab("):source.index("    def show_advanced_accounting_report(")]
     assert 'report_default_start=date.today().replace(day=1).strftime("%d-%m-%Y")' in block
-    assert 'start=ttk.Entry(bar,width=15,justify="right");start.insert(0,report_default_start)' in block
-    assert 'out=ttk.Treeview(report_wrap,columns=("item","value"),show="headings",height=10)' in block
-    assert 'card.grid(row=0,column=idx' in block
-    assert 'out.heading("item",text="البيان"); out.heading("value",text="القيمة")' in block
+    assert 'start=ttk.Entry(bar,width=15,justify="center",font=("Segoe UI",10));start.insert(0,report_default_start)' in block
+    assert 'out=ttk.Treeview(report_wrap,columns=("serial","item","value"),show="headings",height=12,style="OarReport.Treeview")' in block
+    assert 'table_card.pack(fill="both",expand=True' in block
+    assert 'out.heading("serial",text="م",command=lambda:sort_report_column("serial"))' in block
+    assert 'out.heading("item",text="البيان",command=lambda:sort_report_column("item"))' in block
+    assert 'out.heading("value",text="القيمة",command=lambda:sort_report_column("value"))' in block
 
 
 def test_arabic_legacy_admin_role_is_migrated_and_can_open_general_ledger():

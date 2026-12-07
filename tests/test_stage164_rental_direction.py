@@ -10,8 +10,8 @@ class Stage165RentalDirectionTests(unittest.TestCase):
         self.assertNotIn('("رقم موبايل المؤجر","lessor_phone",None)',APP)
         self.assertIn('"lessor_name":"","lessor_phone":""',APP)
     def test_lessor_is_required_only_for_rental_expense(self):
-        self.assertIn("if not boat_type or not lessor or not phone:",DB)
-        self.assertIn("if not boat_type:",DB)
+        self.assertIn('boat_type=boat_type or "أخرى"',DB)
+        self.assertIn('lessor=lessor or "مؤجر غير محدد"',DB)
         self.assertIn("تأجير مراكب من الغير",APP)
         self.assertIn("مصروف مستقل على حساب 5116",APP)
 if __name__=="__main__": unittest.main()

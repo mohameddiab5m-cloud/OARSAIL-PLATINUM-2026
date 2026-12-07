@@ -27,6 +27,6 @@ def test_horizontal_and_vertical_mousewheel_scrolling_supported():
 
 def test_revenue_controls_and_accounting_fields_remain_present():
     for item in ("payment_headers=", '"customer"', '"phone"', '"reservation"',
-                 '"water_date"', '"cash"', '"bank"', '"vodafone"', '"waffarha"',
+                 '"date"', '"cash"', '"bank"', '"vodafone"', '"waffarha"',
                  "def save_revenue():"):
         assert item in PAGE

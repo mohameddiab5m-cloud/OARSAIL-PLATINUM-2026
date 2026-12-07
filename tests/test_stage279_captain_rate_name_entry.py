@@ -21,7 +21,7 @@ def test_captain_fields_allow_free_typing_and_dropdown_selection():
 def test_launch_captain_field_also_allows_manual_full_name():
     source = captain_rate_source()
     assert "launch_box.configure(state=\"normal\")" in source
-    assert 'launch_box.bind("<FocusOut>"' in source
+    assert 'self.attach_captain_name_picker(launch_box,options[1:])' in source
 
 
 def test_rate_form_has_minimize_maximize_restore_controls():

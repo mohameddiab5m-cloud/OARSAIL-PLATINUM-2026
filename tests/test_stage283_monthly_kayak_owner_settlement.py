@@ -190,13 +190,13 @@ class Stage332OwnerBankAndEditTests(Stage283MonthlyKayakOwnerSettlementTests):
         self.assertNotEqual(first['journal_id'], second['journal_id'])
         current = db.kayak_owner_settlement_report(draft['settlement_id'], self.path)
         self.assertEqual(current['status'], 'APPROVED')
-        self.assertEqual(current['reversal_journal_id'], reversed_entry['reversal_journal_id'])
+        self.assertIsNone(reversed_entry['reversal_journal_id'])
         with db.get_connection(self.path) as conn:
             posted = conn.execute(
                 "SELECT COUNT(*) FROM journal_entries WHERE transaction_type='KAYAK_OWNER_ACCRUAL' AND reference_id=? AND is_posted=1",
                 (draft['settlement_id'],),
             ).fetchone()[0]
-            self.assertEqual(posted, 2)  # original plus corrected accrual; original has a matching reversal.
+            self.assertEqual(posted, 1)  # the cancelled original is inactive; only the current accrual remains posted.
 
     def test_settlement_counts_boats_only_on_days_with_kayak_revenue(self):
         summary = db.kayak_owner_month_summary("2026-11-01", "2026-11-30", self.path)

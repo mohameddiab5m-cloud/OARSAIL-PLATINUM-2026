@@ -35,9 +35,9 @@ class Stage339PaidWagesOnlyInActivityReports(unittest.TestCase):
         paid_day = db.daily_activity_net_report('ROWING', '2026-11-07', '2026-11-07', self.path)
         self.assertEqual(paid_day['totals']['captain_wages'], 300)
 
-    def test_kayak_daily_report_uses_cash_payment_not_operational_rate(self):
+    def test_kayak_daily_report_counts_immediate_operational_rate_once(self):
         operation_day = db.daily_activity_net_report('KAYAKING', '2026-11-03', '2026-11-03', self.path)
-        self.assertEqual(operation_day['totals']['captain_wages'], 0)
+        self.assertEqual(operation_day['totals']['captain_wages'], 90)
         payment_day = db.daily_activity_net_report('KAYAKING', '2026-11-08', '2026-11-08', self.path)
         self.assertEqual(payment_day['totals']['captain_wages'], 90)
 

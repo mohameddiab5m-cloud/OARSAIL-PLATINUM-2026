@@ -76,6 +76,6 @@ def test_version_metadata_is_consistent_for_stage294():
     assert version
 
     assert 'APP_VERSION = current_app_version()' in app
-    assert "APP_STAGE = 369" in app
+    assert "APP_STAGE = 406" in app
     assert f'#define MyAppVersion "{version}"' in installer
     assert f'AppVersion={version}' in installer

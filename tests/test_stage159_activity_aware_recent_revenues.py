@@ -21,7 +21,8 @@ class Stage159ActivityAwareRecentRevenueTests(unittest.TestCase):
 
     def test_rowing_recent_list_includes_subscription_sales_and_direct_revenue(self):
         self.assertIn('FROM subscription_sales ss', APP)
-        self.assertIn("'اشتراك تجديف' AS record_type", APP)
+        self.assertIn("'اشتراك تجديف شهري'", APP)
+        self.assertIn("'سيشن تجديف مباشر'", APP)
         self.assertIn("'إيراد مباشر - التجديف' AS record_type", APP)
         self.assertIn("ss.status<>'CANCELLED'", APP)
 

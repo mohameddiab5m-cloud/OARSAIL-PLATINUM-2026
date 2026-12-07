@@ -11,7 +11,8 @@ class Stage169OperationDateSyncTests(unittest.TestCase):
         self.assertIn('recent_title.set(rtl_text(f"آخر إيرادات {activity_title} بتاريخ {display_user_date(day_iso)}"))', APP)
 
     def test_kayak_dashboard_and_recent_register_share_water_entry_date(self):
-        self.assertIn('operation_date_var = vars_["water_date"] if code == "KAYAKING" else vars_["date"]', APP)
+        self.assertIn('operation_date_var = vars_["date"]', APP)
+        self.assertIn('date(COALESCE(r.operation_date,r.revenue_date))=date(?)', APP)
         self.assertIn('operation_date_var.trace_add("write",refresh_selected_operation_day)', APP)
         self.assertIn('selected_day["value"] = operation_date_var.get().strip()', APP)
 

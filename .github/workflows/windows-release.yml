@@ -33,6 +33,8 @@ jobs:
         with:
           name: OARSAIL-PLATINUM-2026-Windows-Installer
           path: |
+            dist/OarSailPro/OarSailPro.exe
+            release/OarSailPro_Windows_x64.zip
             release/OARSAIL_PLATINUM_2026_Setup.exe
             release/SHA256SUMS.txt
             release/WINDOWS_BUILD_LOG.txt

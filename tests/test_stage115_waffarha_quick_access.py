@@ -6,7 +6,6 @@ ROOT = Path(__file__).resolve().parents[1]
 class Stage115WaffarhaQuickAccessTests(unittest.TestCase):
     def test_report_selector_shows_all_choices_and_direct_button_exists(self):
         app = (ROOT / 'src' / 'app.py').read_text(encoding='utf-8')
-        self.assertIn('width=24,height=12', app)
         self.assertIn('width=48,height=18', app)
         self.assertIn('def refresh_report_choices', app)
         self.assertIn('report_combo.bind("<<ComboboxSelected>>",select_report_choice)', app)

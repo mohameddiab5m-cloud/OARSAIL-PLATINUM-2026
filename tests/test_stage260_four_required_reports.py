@@ -22,16 +22,21 @@ class Stage260FourRequiredReports(unittest.TestCase):
 
     def test_cash_net_reports_deduct_paid_captain_payments_only(self):
         source = (ROOT / 'src' / 'app.py').read_text(encoding='utf-8')
-        self.assertIn("wage_type = \"KAYAK_DAILY\" if kayak else \"ROWING_MONTHLY\"", source)
-        self.assertIn('FROM captain_payments cp JOIN captains c', source)
-        self.assertIn('cp.payment_date', source)
-        self.assertIn('cp.amount', source)
+        self.assertIn('db.captain_wage_period_summary(date_from,date_to,path=db.DB_PATH)', source)
+        self.assertIn('wage_summary["kayak"] if kayak else wage_summary["rowing"]', source)
+        self.assertIn('item.get("paid_amount")', source)
         self.assertIn('result_net = round(cash_total-wages_total,2)', source)
 
     def test_full_revenue_reports_include_all_collection_methods_via_total_amount(self):
         source = (ROOT / 'src' / 'app.py').read_text(encoding='utf-8')
         self.assertIn('total_amount, cash_amount FROM revenues', source)
-        self.assertIn('amount total_amount, CASE WHEN payment_method=\'Cash\' THEN amount ELSE 0 END cash_amount', source)
+        # Current implementation reports revenue and collection channels from the
+        # authoritative revenue table, and rowing subscription sales separately
+        # by one-session versus multi-session plan classification.
+        self.assertIn('SUM(ss.amount)', source)
+        self.assertIn('sp.sessions_count=1', source)
+        self.assertIn('sp.sessions_count>1', source)
+        self.assertIn('SUM(total_amount)', source)
 
 if __name__ == '__main__':
     unittest.main()

@@ -2,6 +2,10 @@ import sys, tempfile, unittest
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'src'))
+import sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
 import database as db
 import security_adapter as security
 
@@ -65,7 +69,7 @@ class Stage363ApprovedFormIntegrationTests(unittest.TestCase):
             lines=c.execute("SELECT account_code,debit,credit FROM journal_lines WHERE journal_id=? ORDER BY line_id",(result['journal_id'],)).fetchall()
             self.assertEqual([(x['account_code'],float(x['debit']),float(x['credit'])) for x in lines],[('5101',110.0,0.0),('101',0.0,110.0)])
 
-    def test_deleting_one_revenue_reverses_only_its_immediate_captain_payment(self):
+    def test_cancelling_one_revenue_preserves_already_paid_captain_payments(self):
         first=self._revenue(500)
         second=self._revenue(450)
         db.record_kayak_captain_rates(first,'Kayaking Ride',3,[self.captains[0]],self.user,self.path,
@@ -80,7 +84,7 @@ class Stage363ApprovedFormIntegrationTests(unittest.TestCase):
         self.assertEqual(result['source_id'],first)
         with db.get_connection(self.path) as c:
             rows=c.execute("SELECT p.payment_id,p.amount,EXISTS(SELECT 1 FROM captain_payment_cancellations x WHERE x.payment_id=p.payment_id) cancelled FROM captain_payments p WHERE p.wage_type='KAYAK_DAILY' ORDER BY p.payment_id").fetchall()
-            self.assertEqual([(int(x['payment_id']),float(x['amount']),int(x['cancelled'])) for x in rows],[(int(first_payment),75.0,1),(int(second_payment),60.0,0)])
+            self.assertEqual([(int(x['payment_id']),float(x['amount']),int(x['cancelled'])) for x in rows],[(int(first_payment),75.0,0),(int(second_payment),60.0,0)])
 
     def test_maximum_five_kayak_captains_plus_launch_and_reject_sixth(self):
         rid=self._revenue()
@@ -135,10 +139,11 @@ class Stage363ApprovedFormIntegrationTests(unittest.TestCase):
         self.assertIn('self.delete_selected_record("REVENUE")',direct)
         self.assertIn('بيع اشتراك شهري',direct)
         self.assertIn('متابعة استخدام الحصص',direct)
-        self.assertIn('if code in ("KAYAKING", "ROWING"):',source)
+        self.assertIn('if code in ("KAYAKING", "ROWING", "ERGOMETER", "SUP", "YOGA", "LANCH", "BOAT_RENTAL", "GYM_RENT", "OTHER"):',source)
         self.assertIn('عمولة وفرها 10%',direct)
         self.assertIn('waffarha_commission_var.set',direct)
-        self.assertIn('show_form("ERGOMETER")',source)
+        self.assertIn('نماذج الإيرادات المباشرة',source)
+        self.assertIn('كل الحقول ثابتة',source) if 'كل الحقول ثابتة' in source else self.assertIn('جميع الحقول ثابتة',source)
         expenses=source[source.index('    def add_expense('):source.index('    def show_transport_allowance_form(',source.index('    def add_expense('))]
         self.assertIn('main_category',expenses)
         self.assertIn('sub_category',expenses)

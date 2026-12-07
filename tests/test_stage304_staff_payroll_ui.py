@@ -4,7 +4,7 @@ ROOT=Path(__file__).resolve().parents[1]
 
 def test_stage304_navigation_and_ui_actions_exist():
     source=(ROOT/'src'/'app.py').read_text(encoding='utf-8')
-    assert 'APP_STAGE = 369' in source
+    assert 'APP_STAGE = 406' in source
     assert 'def show_forms_print_center(self):' in source
     assert 'def show_staff_center(self):' in source
     for label in ('تعديل / إيقاف عامل','تسجيل الحضور والانصراف','كشف الحضور','مسيرات المرتبات والأجور','طباعة الإيصال'):

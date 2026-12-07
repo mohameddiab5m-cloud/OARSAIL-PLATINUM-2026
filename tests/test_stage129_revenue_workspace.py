@@ -1,8 +1,12 @@
 from pathlib import Path
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = (ROOT / "src" / "app.py").read_text(encoding="utf-8")
 DB = (ROOT / "src" / "database.py").read_text(encoding="utf-8")
+import sys
+sys.path.insert(0, str(ROOT / "src"))
+import database as db
 
 
 def test_revenue_workspace_is_routed_as_its_own_page():
@@ -19,7 +23,7 @@ def test_approved_revenue_sources_are_present():
 
 def test_kayak_screen_has_customer_booking_water_date_and_direct_amount():
     for label in ("نوع العميل", "العميل", "رقم الموبايل", "رقم الحجز",
-                  "تاريخ نزول المياه", "العدد", "سعر الفرد", "مبلغ مباشر (ديكرت)"):
+                  "تاريخ العملية", "العدد", "سعر الفرد", "مبلغ مباشر (ديكرت)"):
         assert label in APP
 
 
@@ -39,6 +43,19 @@ def test_rowing_session_uses_existing_attendance_subscription_and_captain_rate_e
 
 
 def test_revenue_backend_persists_calculation_details_when_supported():
-    assert '("quantity", data.get("quantity"))' in DB
-    assert '("unit_price", data.get("unit_price"))' in DB
-    assert "PRAGMA table_info(revenues)" in DB
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "revenue-calculation.sqlite"
+        db.initialize(path)
+        with db.get_connection(path) as con:
+            activity_id = con.execute("SELECT activity_id FROM activities WHERE UPPER(activity_name)='KAYAKING'").fetchone()[0]
+        revenue_id = db.add_revenue({
+            "revenue_date": "2026-11-28", "activity_id": activity_id,
+            "description": "اختبار تفاصيل الحساب", "customer_name": "عميل اختبار",
+            "total_amount": 100, "cash_amount": 100, "revenue_account_code": "402",
+            "quantity": 4, "unit_price": 25,
+        }, None, path)
+        with db.get_connection(path) as con:
+            row = con.execute("SELECT quantity,unit_price FROM revenues WHERE revenue_id=?", (revenue_id,)).fetchone()
+            columns = {item[1] for item in con.execute("PRAGMA table_info(revenues)")}
+        assert {"quantity", "unit_price"}.issubset(columns)
+        assert (float(row["quantity"]), float(row["unit_price"])) == (4.0, 25.0)

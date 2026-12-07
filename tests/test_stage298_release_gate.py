@@ -8,7 +8,7 @@ def test_release_version_is_consistent():
     installer = (ROOT / "installer" / "OarSailPro.iss").read_text(encoding="utf-8-sig")
     assert version
 
-    assert "APP_STAGE = 369" in app
+    assert "APP_STAGE = 406" in app
     assert f'#define MyAppVersion "{version}"' in installer
     assert f"AppVersion={version}" in installer
 

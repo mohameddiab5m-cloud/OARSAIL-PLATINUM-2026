@@ -3,6 +3,10 @@ import unittest
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+import sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
 import database as db
 
 class Stage163BoatRentalExpenseTests(unittest.TestCase):
@@ -36,10 +40,14 @@ class Stage163BoatRentalExpenseTests(unittest.TestCase):
         self.assertAlmostEqual(sum(x['debit'] for x in lines),450)
         self.assertAlmostEqual(sum(x['credit'] for x in lines),450)
 
-    def test_rejects_wrong_total_and_missing_lessor_phone(self):
-        p=self.payload(); p['rental_cost']=400
-        with self.assertRaises(ValueError): db.add_boat_rental_expense(p,None,self.path)
+    def test_allows_manual_total_and_optional_lessor_phone(self):
+        p=self.payload(); p['rental_cost']=400; p['cash_amount']=250; p['bank_amount']=150
+        eid=db.add_boat_rental_expense(p,None,self.path)
+        with db.get_connection(self.path) as c:
+            row=c.execute('SELECT amount FROM expenses WHERE expense_id=?',(eid,)).fetchone()
+        self.assertEqual(row['amount'],400)
         p=self.payload(); p['lessor_phone']=''
-        with self.assertRaises(ValueError): db.add_boat_rental_expense(p,None,self.path)
+        eid2=db.add_boat_rental_expense(p,None,self.path)
+        self.assertTrue(eid2)
 
 if __name__=='__main__': unittest.main()

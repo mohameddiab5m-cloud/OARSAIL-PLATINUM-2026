@@ -23,8 +23,12 @@ def test_historical_dates_are_accepted():
 
 def test_revenue_date_is_canonical_water_entry_date_and_customer_is_editable():
     src = APP.read_text(encoding="utf-8")
-    assert 'تاريخ الإيراد / النزول' in src
-    assert 'operation_date = (parse_user_date(vars_["water_date"].get(), "تاريخ نزول المياه").isoformat()' in src
+    # Stage381 uses one date field for Kayak operation/revenue entry;
+    # the old separate water_date control was intentionally consolidated.
+    assert '"KAYAKING": ("تاريخ العملية"' in src
+    assert 'add_field(date_label, "date", 0, 2, width=16)' in src
+    assert 'revenue_date = parse_user_date(vars_["date"].get(), "تاريخ الإيراد").isoformat()' in src
+    assert 'operation_date = revenue_date' in src
     assert 'customer_input.configure(state="normal")' in src
     assert 'or vars_["customer"].get().strip()' in src
 

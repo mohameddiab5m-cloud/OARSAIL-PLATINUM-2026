@@ -1,6 +1,10 @@
 import sys, tempfile, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+import sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
 import database as db
 import security_adapter as security
 
@@ -26,19 +30,21 @@ class Stage81KayakRulesTests(unittest.TestCase):
         r=db.kayak_net_revenue_report('2026-11-01','2026-11-30',17,self.path)
         self.assertEqual(r['gross_revenue'],1000)
         self.assertEqual(r['operating_expenses'],100)
-        # A recorded operation rate is operational data, not a paid expense.
-        self.assertEqual(r['captain_wages_separate'],0)
-        self.assertEqual(r['net_revenue'],900)
-        self.assertEqual(r['owners_total_due'],153.0)
+        # The operation rate is paid immediately and deducted exactly once.
+        self.assertEqual(r['captain_wages_separate'],30)
+        self.assertEqual(r['net_revenue'],870)
+        self.assertEqual(r['owners_total_due'],147.9)
         self.assertFalse(r['captain_wages_excluded'])
 
-    def test_kayak_wage_is_expensed_once_when_cash_payment_is_recorded(self):
+    def test_kayak_wage_is_expensed_once_automatically_when_rate_is_recorded(self):
         db.record_kayak_captain_rates(self.revenue,'Yacht Drive',3,[self.captain],self.user,self.path)
-        payment_id=db.add_captain_payment({
-            'payment_date':'2026-11-10','captain_id':self.captain,
-            'wage_type':'KAYAK_DAILY','amount':30,'payment_account_code':'101','notes':'صرف يوم التشغيل'
-        },self.user,self.path)
+        with self.assertRaisesRegex(ValueError,'يُصرف تلقائيًا'):
+            db.add_captain_payment({
+                'payment_date':'2026-11-10','captain_id':self.captain,
+                'wage_type':'KAYAK_DAILY','amount':30,'payment_account_code':'101','notes':'محاولة صرف مكرر'
+            },self.user,self.path)
         with db.get_connection(self.path) as c:
+            payment_id=c.execute("SELECT payment_id FROM captain_payments WHERE revenue_id=? AND wage_type='KAYAK_DAILY'",(self.revenue,)).fetchone()[0]
             journal=c.execute("SELECT journal_id FROM journal_entries WHERE transaction_type='KAYAK_WAGE_SETTLEMENT' AND reference_id=?",(payment_id,)).fetchone()
             lines=c.execute("SELECT account_code,debit,credit FROM journal_lines WHERE journal_id=? ORDER BY line_id",(journal['journal_id'],)).fetchall()
             self.assertEqual([(r['account_code'],r['debit'],r['credit']) for r in lines],[('5101',30.0,0.0),('101',0.0,30.0)])

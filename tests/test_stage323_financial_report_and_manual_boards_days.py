@@ -12,7 +12,7 @@ def test_boards_operating_days_are_manual_not_inferred_on_owner_selection():
 
 
 def test_consolidated_report_includes_captain_and_owner_settlement_details():
-    assert 'كشف أجور الكباتن — تفصيلي خلال الفترة' in APP
+    assert 'كشف أجور الكباتن — تفصيلي بالمبالغ المدفوعة فعلياً دون تكرار' in APP
     assert 'كابتن كاياك —' in APP
     assert 'كابتن تجديف —' in APP
     assert 'db.kayak_owner_settlements_list(date_from=date_from,date_to=date_to' in APP

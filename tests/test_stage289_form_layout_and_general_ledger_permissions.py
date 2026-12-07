@@ -105,7 +105,7 @@ class Stage289StandardFormLayoutTests(unittest.TestCase):
         self.assertIn('row.grid_columnconfigure(1,minsize=label_column,weight=0)', block)
         self.assertIn('field_width=18 if is_date else (22 if is_numeric else 34)', block)
         self.assertIn('ttk.Entry(row,width=field_width', block)
-        self.assertIn('ttk.Combobox(row,values=opts,state="readonly",width=38', block)
+        self.assertIn('w=ttk.Combobox(row,values=opts,state=("normal" if free_name_field else "readonly"),', block)
         self.assertIn('wraplength=max(210,label_column-22)', block)
 
     def test_fixed_assets_and_party_forms_use_the_same_standard_dialog(self):

@@ -12,8 +12,9 @@ def test_staff_center_exposes_advances_and_final_settlement_workspace():
 
 
 def test_staff_advance_form_links_to_internal_staff_id():
-    assert 'staff_map.get(v["staff"])' in APP
-    assert '"staff_id":selected["staff_id"] if selected else None' in APP
+    assert 'staff_by_name.get(name)' in APP
+    assert '"staff_id":staff_id' in APP
+    assert '"beneficiary_type":category' in APP
 
 
 def test_final_settlement_ui_uses_database_posting_and_receipt_functions():

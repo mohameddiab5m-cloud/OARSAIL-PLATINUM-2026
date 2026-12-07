@@ -15,6 +15,6 @@ def test_finance_sidebar_heading_is_wrapped_and_fits_fixed_panel():
 
 
 def test_release_identity_is_stage361():
-    assert (ROOT / "VERSION.txt").read_text(encoding="utf-8").strip() == "71.9.151"
+    assert (ROOT / "VERSION.txt").read_text(encoding="utf-8").strip() == "71.9.181"
     source = (ROOT / "src" / "app.py").read_text(encoding="utf-8")
-    assert "APP_STAGE = 369" in source
+    assert "APP_STAGE = 406" in source

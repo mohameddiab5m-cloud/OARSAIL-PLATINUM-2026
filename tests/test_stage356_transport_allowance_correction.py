@@ -2,6 +2,10 @@ import sys, tempfile, unittest
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'src'))
+import sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
 import database as db
 import security_adapter as security
 
@@ -16,19 +20,19 @@ class Stage356TransportCorrectionTests(unittest.TestCase):
     def add(self):
         return db.add_transport_allowance({'allowance_type':'بدل مواصلات','beneficiary_name':'أحمد عتيق',
             'allowance_date':'2026-11-20','reason':'مهمة عمل','amount':100,'payment_account_code':'101'},self.uid,self.path)
-    def test_cancel_reverses_journal_and_keeps_original_detail(self):
+    def test_cancel_deactivates_original_journal_and_keeps_original_detail(self):
         added=self.add()
         result=db.cancel_transport_allowance(added['transport_id'],'2026-11-21','تسجيل مكرر بالخطأ',self.uid,self.path)
         self.assertEqual(result['original_journal_id'],added['journal_id'])
         with db.get_connection(self.path) as c:
             detail=c.execute('SELECT status,cancellation_journal_id FROM transport_allowance_details WHERE transport_id=?',(added['transport_id'],)).fetchone()
             original=c.execute('SELECT is_posted FROM journal_entries WHERE journal_id=?',(added['journal_id'],)).fetchone()
-            lines=c.execute('SELECT debit,credit FROM journal_lines WHERE journal_id=?',(result['reversal_journal_id'],)).fetchall()
+            reversal_count=c.execute("SELECT COUNT(*) FROM journal_entries WHERE transaction_type='REVERSAL'").fetchone()[0]
         self.assertEqual(detail['status'],'CANCELLED')
-        self.assertEqual(detail['cancellation_journal_id'],result['reversal_journal_id'])
-        self.assertEqual(original['is_posted'],1)
-        self.assertAlmostEqual(sum(x['debit'] for x in lines),100)
-        self.assertAlmostEqual(sum(x['credit'] for x in lines),100)
+        self.assertIsNone(detail['cancellation_journal_id'])
+        self.assertEqual(original['is_posted'],0)
+        self.assertIsNone(result['reversal_journal_id'])
+        self.assertEqual(reversal_count,0)
     def test_cancelled_allowance_is_excluded_from_active_summary(self):
         added=self.add(); db.cancel_transport_allowance(added['transport_id'],'2026-11-21','تصحيح',self.uid,self.path)
         summary=db.transport_allowance_summary('2026-11-01','2026-11-30',self.path)
@@ -50,7 +54,7 @@ class Stage356TransportCorrectionTests(unittest.TestCase):
 
     def test_ui_exposes_reversal_not_delete(self):
         source=(ROOT/'src'/'app.py').read_text(encoding='utf-8')
-        self.assertIn('إلغاء / عكس العملية المحددة',source)
+        self.assertIn('إلغاء العملية المحددة',source)
         self.assertIn('cancel_transport_allowance',source)
 
 if __name__=='__main__': unittest.main()

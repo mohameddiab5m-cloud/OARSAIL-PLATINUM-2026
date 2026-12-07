@@ -29,7 +29,7 @@ class Stage276DirectFormShortcutTests(unittest.TestCase):
         source = (ROOT / 'src' / 'app.py').read_text(encoding='utf-8')
         self.assertIn('APP_VERSION = current_app_version()', source)
         self.assertIn(f'return "{version}"', source)
-        self.assertIn('APP_STAGE = 369', source)
+        self.assertIn('APP_STAGE = 406', source)
 
 if __name__ == '__main__':
     unittest.main()

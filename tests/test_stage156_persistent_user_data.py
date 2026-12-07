@@ -4,6 +4,10 @@ from pathlib import Path
 from unittest.mock import patch
 import sqlite3
 from contextlib import closing
+import sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
 import database as db
 
 class PersistentUserDataStage156Tests(unittest.TestCase):

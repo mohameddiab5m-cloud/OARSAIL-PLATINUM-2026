@@ -6,8 +6,11 @@ APP = (ROOT / 'src' / 'app.py').read_text(encoding='utf-8')
 DB = (ROOT / 'src' / 'database.py').read_text(encoding='utf-8')
 
 class Stage165KayakOperationDateTests(unittest.TestCase):
-    def test_kayak_form_exposes_water_entry_date(self):
-        self.assertIn('add_field("تاريخ نزول المياه", "water_date", 2, 1', APP)
+    def test_kayak_form_uses_single_operation_date(self):
+        block=APP.split("def open_direct_activity_registration",1)[1].split("def daily_operations_page",1)[0]
+        self.assertIn('field(content,"تاريخ العملية",date_var', block)
+        self.assertNotIn('water_date', block)
+        self.assertNotIn('تاريخ نزول المياه', block)
 
     def test_saved_revenue_persists_operation_date_separately(self):
         self.assertIn('"operation_date":operation_date', APP)

@@ -15,6 +15,7 @@ ROLES = {
     "CUSTOMERS": "العملاء والاشتراكات",
 }
 MODULES = ["dashboard", "customers", "subscriptions", "kayak_revenue", "other_revenue", "expenses", "suppliers", "advances", "captains", "wages", "waffarha", "fixed_assets", "journals", "reports", "users", "settings", "backup"]
+MODULE_ALIASES = {"staff": "advances", "staff_advances": "advances", "captain_payments": "wages", "journal": "journals"}
 ACTIONS = ["view", "create", "edit", "approve", "print", "export"]
 RULES = {
  "ADMIN": {m:set(ACTIONS) for m in MODULES},
@@ -158,8 +159,9 @@ def logout(conn,session_id,user_id):
     audit(conn,user_id,"LOGOUT","app_sessions",None,"Session ended"); conn.commit()
 
 def allowed(conn,user_id,module,action):
-    # Fail closed for unknown routes, but give the active ADMIN role every
-    # registered module/action even if an older local permission matrix is incomplete.
+    # Resolve legacy route names before checking the permission matrix.
+    module = MODULE_ALIASES.get(str(module or "").strip(), str(module or "").strip())
+    action = "view" if action == "read" else action
     if module not in MODULES or action not in ACTIONS:
         return False
     user=conn.execute(
@@ -169,6 +171,7 @@ def allowed(conn,user_id,module,action):
     if not user:
         return False
     role_code = resolve_role_code(user[0], user[1])
+    # The authenticated system administrator has every registered permission.
     if role_code == "ADMIN":
         return True
     if role_code not in ROLES:

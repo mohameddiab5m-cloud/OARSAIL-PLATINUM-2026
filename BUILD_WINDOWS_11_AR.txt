@@ -1,4 +1,4 @@
-OARSAIL PLATINUM 2026 – Stage369 / 71.9.151
+OARSAIL PLATINUM 2026 – Stage406 / 71.9.181
 
 OARSAIL PLATINUM 2026 – Stage308 / 71.9.96
 
@@ -20,13 +20,13 @@ OARSAIL PLATINUM 2026 – Stage308 / 71.9.96
 6) نفّذ جميع نقاط docs\WINDOWS_ACCEPTANCE_CHECKLIST_AR.md على قاعدة اختبار منفصلة.
 
 مهم:
-- قاعدة بيانات البرنامج SQLite وليست Microsoft Access.
+- قاعدة البرنامج SQLite وليست Microsoft Access.
 - لا تستورد قاعدة seed فوق قاعدة تشغيل قائمة.
 - لا تستبدل أو تحذف مجلد بيانات المستخدم: %LOCALAPPDATA%\OarSailPro.
 - لا تستخدم بيانات حقيقية قبل اكتمال اختبار التثبيت والتشغيل والنسخ الاحتياطي.
 - بناء المصدر وفحص بصمة الملفات لا يغنيان عن تثبيت Setup.exe وتجربته على Windows 11 فعلي.
 
-إصدار المصدر الحالي: 71.9.151 / Stage369.
+إصدار المصدر الحالي: 71.9.181 / Stage406.
 
 
 تنبيه إصدار البداية النظيفة:
@@ -123,3 +123,16 @@ Current source identity: Stage365 / 71.9.147. Application, installer, build scri
 ## تحديث Stage369 — 71.9.151
 - إظهار حساب الإيراد المعتمد وبيانات عمولة وفرها وصافيها في نموذج الإيراد المباشر والسجل.
 - يظل إنشاء EXE وSetup واختبار التثبيت والتشغيل الفعلي على Windows 11 شرطًا قبل اعتماد الإصدار.
+
+
+## اعتماد هوية الإصدار الحالية — Stage406 / 71.9.181
+
+- هوية المصدر الحالية: Stage406 / 71.9.181.
+- قاعدة البرنامج SQLite وليست Microsoft Access.
+- يجب تنفيذ نقاط docs\WINDOWS_ACCEPTANCE_CHECKLIST_AR.md على قاعدة اختبار منفصلة.
+- لا تستورد قاعدة Seed فوق قاعدة تشغيل موجودة.
+- لا تستبدل أو تحذف بيانات المستخدم.
+- لا تعتمد الإصدار قبل نجاح اختبارات المصدر والتحقق من ملفات Windows الثلاثة:
+  1. dist\OarSailPro\OarSailPro.exe
+  2. release\OarSailPro_Windows_x64.zip
+  3. release\OARSAIL_PLATINUM_2026_Setup.exe

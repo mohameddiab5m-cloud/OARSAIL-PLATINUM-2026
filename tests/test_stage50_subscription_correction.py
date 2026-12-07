@@ -1,6 +1,10 @@
 import sys, tempfile, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+import sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
 import database as db
 
 class SubscriptionCorrectionTests(unittest.TestCase):
@@ -23,10 +27,17 @@ class SubscriptionCorrectionTests(unittest.TestCase):
             self.assertEqual(row['amount'],600); self.assertEqual(row['payment_account_code'],'102')
             self.assertEqual(row['sale_date'],'2026-11-12')
             self.assertEqual(c.execute("SELECT COUNT(*) FROM journal_entries WHERE transaction_type='SUBSCRIPTION' AND reference_id=?",(self.sale,)).fetchone()[0],1)
-            for jid in r['replacement_journal_ids']:
+            original=c.execute("SELECT journal_date FROM journal_entries WHERE transaction_type='SUBSCRIPTION' AND reference_id=? ORDER BY journal_id LIMIT 1",(self.sale,)).fetchone()
+            replacement=c.execute("SELECT journal_date FROM journal_entries WHERE transaction_type='SUBSCRIPTION' AND reference_id=? ORDER BY journal_id DESC LIMIT 1",(self.sale,)).fetchone()
+            self.assertEqual(original['journal_date'],'2026-11-12')
+            self.assertEqual(replacement['journal_date'],'2026-11-12')
+            for jid in r['updated_journal_ids']:
                 totals=c.execute('SELECT SUM(debit),SUM(credit) FROM journal_lines WHERE journal_id=?',(jid,)).fetchone()
                 self.assertAlmostEqual(totals[0],totals[1],places=2)
         self.assertEqual(len(db.subscription_sale_correction_history(self.sale,self.path)),1)
+        self.assertEqual(r['reversal_journal_ids'],[])
+        self.assertEqual(r['replacement_journal_ids'],[])
+        self.assertEqual(len(r['updated_journal_ids']),1)
     def test_duplicate_correction_blocked(self):
         changes={'amount':500,'payment_method':'Cash','payment_account_code':'101'}
         db.correct_subscription_sale(self.sale,changes,'2026-11-14','تصحيح',1,self.path)

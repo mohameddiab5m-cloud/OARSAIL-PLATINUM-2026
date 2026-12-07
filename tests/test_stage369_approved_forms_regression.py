@@ -16,7 +16,7 @@ def test_stage369_release_identity_is_aligned():
     version=(ROOT/'VERSION.txt').read_text(encoding='utf-8').strip()
     installer=(ROOT/'installer'/'OarSailPro.iss').read_text(encoding='utf-8')
     build=(ROOT/'build_windows.bat').read_text(encoding='utf-8-sig')
-    assert version=='71.9.151'
-    assert 'APP_STAGE = 369' in APP
+    assert version=='71.9.181'
+    assert 'APP_STAGE = 406' in APP
     assert f'#define MyAppVersion "{version}"' in installer
-    assert 'Stage 369' in build
+    assert 'Stage 406' in build

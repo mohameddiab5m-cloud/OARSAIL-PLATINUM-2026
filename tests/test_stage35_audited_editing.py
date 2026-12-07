@@ -1,6 +1,10 @@
 import sys, tempfile, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+import sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
 import database as db
 
 class AuditedEditingTests(unittest.TestCase):
@@ -13,15 +17,16 @@ class AuditedEditingTests(unittest.TestCase):
         result=db.edit_record('customers',cid,{'customer_name':'عميل بعد التعديل'},7,'تصحيح الاسم',self.path)
         self.assertEqual(result['before']['customer_name'],'عميل قبل التعديل')
         self.assertEqual(db.audit_history('customers',cid,self.path)[0]['action'],'EDIT')
-    def test_expense_date_edit_updates_posted_journal_date(self):
+    def test_expense_date_edit_cannot_rewrite_posted_journal(self):
         with db.get_connection(self.path) as c:
             cur=c.execute("INSERT INTO expenses(expense_date,description,amount,cash_amount,expense_account_code) VALUES('2026-06-11','مصروف اختبار',10,10,'6200')")
             eid=cur.lastrowid
             jid=db.post_journal(c,'2026-06-11','EXPENSE',eid,'مصروف اختبار',[('6200',10,0),('101',0,10)])
-        db.edit_record('expenses',eid,{'expense_date':'12/06/2026'},7,'تصحيح التاريخ',self.path)
+        with self.assertRaisesRegex(ValueError,'قيد عكسي وإعادة ترحيل'):
+            db.edit_record('expenses',eid,{'expense_date':'12/06/2026'},7,'تصحيح التاريخ',self.path)
         with db.get_connection(self.path) as c:
-            self.assertEqual(c.execute('SELECT expense_date FROM expenses WHERE expense_id=?',(eid,)).fetchone()[0],'2026-06-12')
-            self.assertEqual(c.execute('SELECT journal_date FROM journal_entries WHERE journal_id=?',(jid,)).fetchone()[0],'2026-06-12')
+            self.assertEqual(c.execute('SELECT expense_date FROM expenses WHERE expense_id=?',(eid,)).fetchone()[0],'2026-06-11')
+            self.assertEqual(c.execute('SELECT journal_date FROM journal_entries WHERE journal_id=?',(jid,)).fetchone()[0],'2026-06-11')
     def test_financial_amount_edit_is_blocked(self):
         with self.assertRaisesRegex(ValueError,'لا يسمح بتعديل'):
             db.edit_record('expenses',1,{'amount':999},7,'تغيير مبلغ',self.path)

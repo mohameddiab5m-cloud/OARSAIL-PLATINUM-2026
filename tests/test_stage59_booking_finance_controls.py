@@ -1,6 +1,10 @@
 import sys, tempfile, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
 import database as db
 import security_adapter as security
 
@@ -111,9 +115,11 @@ class Stage59BookingFinanceControlsTests(unittest.TestCase):
             c.execute("INSERT INTO captains(captain_name,is_active) VALUES('كابتن جاهزية',1)")
             captain = c.execute("SELECT captain_id FROM captains WHERE captain_name='كابتن جاهزية'").fetchone()[0]
         rates = db.record_kayak_captain_rates(result["revenue_id"], "Yacht Drive", 2, [captain], self.user, self.path)
-        self.assertFalse(db.get_day_close_readiness("2026-11-15", self.path)["ready"])
-        db.add_captain_payment({"payment_date":"2026-11-15","captain_id":captain,"wage_type":"KAYAK_DAILY",
-            "amount":rates[0]["rate"],"payment_account_code":"101"}, self.user, self.path)
+        self.assertTrue(rates[0]["paid_immediately"])
+        self.assertTrue(db.get_day_close_readiness("2026-11-15", self.path)["ready"])
+        with self.assertRaisesRegex(ValueError,"يُصرف تلقائيًا"):
+            db.add_captain_payment({"payment_date":"2026-11-15","captain_id":captain,"wage_type":"KAYAK_DAILY",
+                "amount":rates[0]["rate"],"payment_account_code":"101"}, self.user, self.path)
         self.assertTrue(db.assert_day_close_ready("2026-11-15", self.path))
 
     def test_reception_rejects_wrong_customer_for_booking(self):

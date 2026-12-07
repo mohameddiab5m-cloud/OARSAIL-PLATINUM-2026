@@ -44,8 +44,10 @@ class Stage125ActivityFinancialReportTests(unittest.TestCase):
         self.assertEqual(report["gross_revenue"], 1200)
         self.assertEqual(report["operating_expenses"], 100)
         self.assertEqual(report["unallocated_expenses"], 50)
-        self.assertEqual(report["captain_wages_separate"], 0)
-        self.assertEqual(report["net_revenue"], 1100)
+        self.assertEqual(report["captain_wages_separate"], 100)
+        self.assertEqual(report["captain_wages_paid"], 100)
+        self.assertEqual(report["captain_wages_accrued"], 0)
+        self.assertEqual(report["net_revenue"], 1000)
         self.assertEqual(report["boat_units_operated"], 3)
         self.assertAlmostEqual(report["average_revenue_per_boat_operation"], 400)
 
@@ -61,6 +63,10 @@ class Stage125ActivityFinancialReportTests(unittest.TestCase):
             "participants": [{"participant_name": "عميل اختبار", "customer_id": self.customer,
                                "subscription_sale_id": sale_id}],
         }, user_id, self.path)
+        monthly_sale_id = db.add_subscription({
+            "sale_date": "2026-06-12", "plan_id": 52, "customer_name": "عميل اختبار",
+            "customer_id": self.customer, "amount": 700, "payment_method": "Cash",
+        }, user_id, self.path)
         db.add_revenue({
             "revenue_date": "2026-06-13", "activity_id": self.rowing_activity,
             "description": "خدمة تجديف إضافية", "customer_name": "عميل اختبار",
@@ -68,14 +74,22 @@ class Stage125ActivityFinancialReportTests(unittest.TestCase):
         }, user_id, self.path)
         with db.get_connection(self.path) as c:
             c.execute("INSERT INTO expenses(expense_date,activity_id,description,amount,cash_amount,expense_account_code) VALUES('2026-06-12',?,'صيانة تجديف',25,25,'6200')", (self.rowing_activity,))
+            c.execute("INSERT INTO captain_payments(payment_date,captain_id,wage_type,amount,payment_account_code,notes) VALUES('2026-06-30',?,'ROWING_MONTHLY',180,'101','أجر شهري')", (self.captain,))
+            one_account = c.execute("SELECT jl.account_code FROM journal_entries je JOIN journal_lines jl USING(journal_id) WHERE je.transaction_type='SUBSCRIPTION' AND je.reference_id=? AND jl.credit>0", (sale_id,)).fetchone()[0]
+            monthly_account = c.execute("SELECT jl.account_code FROM journal_entries je JOIN journal_lines jl USING(journal_id) WHERE je.transaction_type='SUBSCRIPTION' AND je.reference_id=? AND jl.credit>0", (monthly_sale_id,)).fetchone()[0]
+        self.assertEqual(one_account, '401')
+        self.assertEqual(monthly_account, '404')
         report = db.rowing_net_revenue_report("2026-06-01", "2026-06-30", self.path)
-        self.assertEqual(report["subscription_revenue"], 200)
-        self.assertEqual(report["activity_revenue"], 150)
-        self.assertEqual(report["gross_revenue"], 350)
+        self.assertEqual(report["subscription_revenue"], 700)
+        self.assertEqual(report["activity_revenue"], 350)
+        self.assertEqual(report["gross_revenue"], 1050)
+        self.assertEqual(report["captain_wages_monthly_paid"], 180)
+        self.assertEqual(report["net_after_monthly_wages"], 870)
         self.assertEqual(report["operating_expenses"], 25)
         self.assertEqual(report["captain_wages_accrued"], 0)
-        self.assertEqual(report["net_revenue"], 325)
+        self.assertEqual(report["net_revenue"], 845)
         self.assertEqual(report["sessions_count"], 1)
+        self.assertEqual(report["single_session_sales_count"], 1)
         self.assertEqual(report["subscriptions_count"], 1)
 
     def test_daily_kayak_report_groups_each_day_and_keeps_rates_operational_only(self):
@@ -95,9 +109,10 @@ class Stage125ActivityFinancialReportTests(unittest.TestCase):
         report = db.daily_activity_net_report("KAYAKING", "2026-06-01", "2026-06-30", self.path)
         self.assertEqual(len(report["days"]), 2)
         self.assertEqual(report["days"][0]["revenue"], 500)
-        self.assertEqual(report["days"][0]["captain_wages"], 0)
-        self.assertEqual(report["days"][0]["net_revenue"], 480)
-        self.assertEqual(report["totals"]["net_revenue"], 780)
+        self.assertEqual(report["days"][0]["captain_wages"], 80)
+        self.assertEqual(report["days"][0]["net_revenue"], 400)
+        self.assertEqual(report["totals"]["captain_wages"], 80)
+        self.assertEqual(report["totals"]["net_revenue"], 700)
 
     def test_daily_activity_reports_are_available_in_financial_report_selector(self):
         source = (ROOT / "src" / "app.py").read_text(encoding="utf-8")
@@ -128,7 +143,8 @@ class Stage125ActivityFinancialReportTests(unittest.TestCase):
 
     def test_reports_selector_contains_requested_three_financial_options_and_compact_buttons(self):
         source = (ROOT / "src" / "app.py").read_text(encoding="utf-8")
-        self.assertIn('"الأنشطة الرياضية": ["تقرير الكاياك", "تقرير التجديف"', source)
+        self.assertIn('"تقارير التشغيل المباشر": [', source)
+        self.assertIn('"تقرير الكاياك", "تقرير التجديف"', source)
         self.assertIn('"تقرير الإيرادات والمصروفات وصافي الربح/الخسارة"', source)
         self.assertIn('style="ReportAction.TButton"', source)
         self.assertIn('self.style.configure("ReportAction.TButton",font=("Segoe UI",9),padding=(4,2))', source)

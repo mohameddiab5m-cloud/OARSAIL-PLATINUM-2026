@@ -1,6 +1,10 @@
 import sys, tempfile, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+import sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
 import database as db
 import security_adapter as security
 
@@ -21,7 +25,7 @@ class Stage56KayakCaptainRateTests(unittest.TestCase):
             'description':'تشغيل كاياك','cash_amount':500},self.user_id,self.path)
         self.revenue_id=result['revenue_id']
     def tearDown(self): self.tmp.cleanup()
-    def test_yacht_drive_rate_is_operational_only_until_cash_payment(self):
+    def test_yacht_drive_rate_is_paid_immediately_per_captain(self):
         rows=db.record_kayak_captain_rates(self.revenue_id,'Yacht Drive',5,self.captains,self.user_id,self.path)
         self.assertEqual([r['rate'] for r in rows],[60,60])
         with db.get_connection(self.path) as c:
@@ -29,23 +33,24 @@ class Stage56KayakCaptainRateTests(unittest.TestCase):
             self.assertEqual(c.execute("SELECT COUNT(*) FROM journal_entries WHERE transaction_type='KAYAK_WAGE_ACCRUAL'").fetchone()[0],0)
             self.assertTrue(all(r[0] is None for r in c.execute('SELECT wage_journal_id FROM kayak_operation_captains')))
             self.assertEqual(c.execute("SELECT COUNT(*) FROM expenses WHERE description='أجر كابتن كاياك'").fetchone()[0],0)
-    def test_bulk_day_shift_updates_operational_rate_dates_without_journals(self):
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM captain_payments WHERE wage_type='KAYAK_DAILY'").fetchone()[0],2)
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM journal_entries WHERE transaction_type='KAYAK_WAGE_SETTLEMENT'").fetchone()[0],2)
+    def test_bulk_day_shift_updates_rates_and_linked_cash_payment_dates(self):
         db.record_kayak_captain_rates(self.revenue_id,'Yacht Drive',5,self.captains,self.user_id,self.path)
         with db.get_connection(self.path) as c:
-            before=c.execute("SELECT journal_id,transaction_type FROM journal_entries WHERE reference_id=? AND is_posted=1 AND transaction_type='KAYAK_WAGE_ACCRUAL'",(self.revenue_id,)).fetchall()
+            before=c.execute("SELECT journal_id FROM journal_entries WHERE transaction_type='KAYAK_WAGE_SETTLEMENT' AND reference_id IN (SELECT payment_id FROM captain_payments WHERE revenue_id=?)",(self.revenue_id,)).fetchall()
             before_ids={int(r['journal_id']) for r in before}
-            before_lines=c.execute("SELECT account_code,debit,credit FROM journal_lines WHERE journal_id IN (SELECT journal_id FROM journal_entries WHERE reference_id=?) ORDER BY account_code,debit,credit",(self.revenue_id,)).fetchall()
         result=db.shift_kayak_captain_rate_day('2026-11-15','2026-10-31',self.user_id,self.path)
         self.assertEqual(result['operations'],1)
         self.assertEqual(result['assignments'],2)
         with db.get_connection(self.path) as c:
             self.assertEqual(c.execute("SELECT revenue_date FROM revenues WHERE revenue_id=?",(self.revenue_id,)).fetchone()[0],'2026-11-15')
             self.assertEqual(c.execute("SELECT DISTINCT rate_date FROM kayak_operation_captains WHERE revenue_id=?",(self.revenue_id,)).fetchone()[0],'2026-10-31')
-            after=c.execute("SELECT journal_id,journal_date FROM journal_entries WHERE reference_id=? AND is_posted=1 AND transaction_type='KAYAK_WAGE_ACCRUAL'",(self.revenue_id,)).fetchall()
-            self.assertEqual(len(after),0)
-            self.assertEqual(len(before_ids),0)
-            after_lines=c.execute("SELECT account_code,debit,credit FROM journal_lines WHERE journal_id IN (SELECT journal_id FROM journal_entries WHERE reference_id=?) ORDER BY account_code,debit,credit",(self.revenue_id,)).fetchall()
-            self.assertEqual([tuple(r) for r in after_lines],[tuple(r) for r in before_lines])
+            after=c.execute("SELECT j.journal_id,j.journal_date,p.payment_date FROM captain_payments p JOIN journal_entries j ON j.transaction_type='KAYAK_WAGE_SETTLEMENT' AND j.reference_id=p.payment_id WHERE p.revenue_id=?",(self.revenue_id,)).fetchall()
+            self.assertEqual(len(after),2)
+            self.assertEqual({str(r['journal_date']) for r in after},{'2026-10-31'})
+            self.assertEqual({str(r['payment_date']) for r in after},{'2026-10-31'})
+            self.assertEqual({int(r['journal_id']) for r in after},before_ids)
 
     def test_kayaking_ride_always_90_per_captain(self):
         rows=db.record_kayak_captain_rates(self.revenue_id,'Kayaking Ride',2,[self.captains[0]],self.user_id,self.path)
@@ -76,13 +81,15 @@ class Stage56KayakCaptainRateTests(unittest.TestCase):
         db.record_kayak_captain_rates(self.revenue_id,'Yacht Drive',2,[self.captains[0]],self.user_id,self.path)
         with self.assertRaises(ValueError):
             db.record_kayak_captain_rates(self.revenue_id,'Yacht Drive',2,[self.captains[0]],self.user_id,self.path)
-    def test_payment_clears_accrual_without_double_expensing(self):
+    def test_payment_receipt_is_created_with_rate_and_cannot_be_entered_twice(self):
         db.record_kayak_captain_rates(self.revenue_id,'Yacht Drive',2,[self.captains[0]],self.user_id,self.path)
-        db.add_captain_payment({'payment_date':'2026-11-15','captain_id':self.captains[0],
-            'wage_type':'KAYAK_DAILY','amount':30,'payment_account_code':'101'},self.user_id,self.path)
+        with self.assertRaisesRegex(ValueError,'يُصرف تلقائيًا'):
+            db.add_captain_payment({'payment_date':'2026-11-15','captain_id':self.captains[0],
+                'wage_type':'KAYAK_DAILY','amount':30,'payment_account_code':'101'},self.user_id,self.path)
         with db.get_connection(self.path) as c:
             self.assertEqual(c.execute("SELECT COUNT(*) FROM expenses WHERE description='أجر كابتن كاياك'").fetchone()[0],0)
             settle=c.execute("SELECT COUNT(*) FROM journal_entries WHERE transaction_type='KAYAK_WAGE_SETTLEMENT'").fetchone()[0]
             self.assertEqual(settle,1)
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM captain_payments WHERE wage_type='KAYAK_DAILY'").fetchone()[0],1)
 
 if __name__=='__main__': unittest.main()

@@ -25,7 +25,7 @@ class Stage126CaptainWagePolicyTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_kayak_daily_rate_must_be_paid_in_cash_on_same_day_and_once(self):
+    def test_kayak_daily_rate_is_paid_automatically_in_cash_on_operation(self):
         rid = db.add_revenue({
             "revenue_date": "2026-06-15", "activity_id": self.kayak_activity["activity_id"],
             "description": "تشغيل كاياك", "customer_name": "عميل", "total_amount": 900,
@@ -33,29 +33,23 @@ class Stage126CaptainWagePolicyTests(unittest.TestCase):
             "waffarha_amount": 0, "revenue_account_code": self.kayak_activity["revenue_account_code"],
         }, self.user, self.path)
         rates = db.record_kayak_captain_rates(rid, "Yacht Drive", 2, [self.captain], self.user,
-                                               self.path, rate_value=125)
+                                               self.path, rate_value=125, pay_immediately=False)
         self.assertEqual(rates[0]["rate"], 125)
+        self.assertTrue(rates[0]["paid_immediately"])
         readiness = db.get_day_close_readiness("2026-06-15", self.path)
-        self.assertFalse(readiness["ready"])
-        self.assertEqual(readiness["missing_kayak_payments"][0]["accrued_amount"], 125)
-        with self.assertRaisesRegex(ValueError, "نقدًا من الصندوق"):
-            db.add_captain_payment({"payment_date": "2026-06-15", "captain_id": self.captain,
-                "wage_type": "KAYAK_DAILY", "amount": 125, "payment_account_code": "102"}, self.user, self.path)
-        with self.assertRaisesRegex(ValueError, "كامل ريت الكابتن"):
-            db.add_captain_payment({"payment_date": "2026-06-15", "captain_id": self.captain,
-                "wage_type": "KAYAK_DAILY", "amount": 100, "payment_account_code": "101"}, self.user, self.path)
-        pid = db.add_captain_payment({"payment_date": "2026-06-15", "captain_id": self.captain,
-            "wage_type": "KAYAK_DAILY", "amount": 125, "payment_account_code": "101"}, self.user, self.path)
-        self.assertGreater(pid, 0)
-        with self.assertRaisesRegex(ValueError, "سبق صرف"):
+        self.assertTrue(readiness["ready"])
+        self.assertEqual(readiness["missing_kayak_payments"], [])
+        with self.assertRaisesRegex(ValueError, "يُصرف تلقائيًا"):
             db.add_captain_payment({"payment_date": "2026-06-15", "captain_id": self.captain,
                 "wage_type": "KAYAK_DAILY", "amount": 125, "payment_account_code": "101"}, self.user, self.path)
-        self.assertTrue(db.assert_day_close_ready("2026-06-15", self.path))
         with db.get_connection(self.path) as c:
-            journal = c.execute("SELECT journal_id FROM journal_entries WHERE transaction_type='KAYAK_WAGE_SETTLEMENT' AND reference_id=?", (pid,)).fetchone()[0]
+            payment = c.execute("SELECT payment_id,amount,payment_account_code FROM captain_payments WHERE revenue_id=?", (rid,)).fetchone()
+            self.assertIsNotNone(payment)
+            self.assertEqual((float(payment["amount"]), payment["payment_account_code"]), (125.0, "101"))
+            journal = c.execute("SELECT journal_id FROM journal_entries WHERE transaction_type='KAYAK_WAGE_SETTLEMENT' AND reference_id=?", (payment["payment_id"],)).fetchone()[0]
             lines = {r["account_code"]: (r["debit"], r["credit"]) for r in c.execute("SELECT account_code,debit,credit FROM journal_lines WHERE journal_id=?", (journal,))}
             self.assertEqual(lines, {"5101": (125.0, 0.0), "101": (0.0, 125.0)})
-            self.assertEqual(c.execute("SELECT COUNT(*) FROM expenses").fetchone()[0], 0)
+        self.assertTrue(db.assert_day_close_ready("2026-06-15", self.path))
 
     def test_kayak_cannot_pay_a_prior_day_rate_late(self):
         rid = db.add_revenue({
@@ -66,7 +60,7 @@ class Stage126CaptainWagePolicyTests(unittest.TestCase):
         }, self.user, self.path)
         db.record_kayak_captain_rates(rid, "Yacht Drive", 2, [self.captain], self.user,
                                        self.path, rate_value=125)
-        with self.assertRaisesRegex(ValueError, "ريت كاياك غير مصروف"):
+        with self.assertRaisesRegex(ValueError, "يُصرف تلقائيًا"):
             db.add_captain_payment({"payment_date": "2026-06-16", "captain_id": self.captain,
                 "wage_type": "KAYAK_DAILY", "amount": 125, "payment_account_code": "101"}, self.user, self.path)
 
@@ -93,6 +87,38 @@ class Stage126CaptainWagePolicyTests(unittest.TestCase):
             db.add_captain_payment({"payment_date": "2026-07-06", "captain_id": self.captain,
                 "wage_type": "ROWING_MONTHLY", "amount": 200, "payment_account_code": "101"}, self.user, self.path)
 
+    def test_previous_month_payment_does_not_block_current_month_payroll_period(self):
+        self._add_rowing_session("2026-05-12")
+        self._add_rowing_session("2026-06-12")
+        # May wages are paid in June: the actual payment date is June,
+        # but the payroll period must remain May.
+        may_payment = db.add_captain_payment({"payment_date": "2026-06-05",
+            "payroll_period": "2026-05", "captain_id": self.captain,
+            "wage_type": "ROWING_MONTHLY", "amount": 100,
+            "payment_account_code": "101"}, self.user, self.path)
+        self.assertGreater(may_payment, 0)
+        # June wages can then be paid in July without being blocked by May.
+        june_payment = db.add_captain_payment({"payment_date": "2026-07-05",
+            "payroll_period": "2026-06", "captain_id": self.captain,
+            "wage_type": "ROWING_MONTHLY", "amount": 100,
+            "payment_account_code": "101"}, self.user, self.path)
+        self.assertGreater(june_payment, may_payment)
+        # A second settlement for June itself is still prohibited.
+        with self.assertRaisesRegex(ValueError, "تسوية أجر التجديف"):
+            db.add_captain_payment({"payment_date": "2026-07-10",
+                "payroll_period": "2026-06", "captain_id": self.captain,
+                "wage_type": "ROWING_MONTHLY", "amount": 100,
+                "payment_account_code": "101"}, self.user, self.path)
+        with db.get_connection(self.path) as c:
+            periods = [r[0] for r in c.execute(
+                "SELECT payroll_period FROM captain_payments WHERE captain_id=? AND wage_type='ROWING_MONTHLY' ORDER BY payment_id",
+                (self.captain,)).fetchall()]
+        self.assertEqual(periods, ["2026-05", "2026-06"])
+        may_report = db.rowing_monthly_report("2026-05-01", "2026-05-31", self.path)
+        june_report = db.rowing_monthly_report("2026-06-01", "2026-06-30", self.path)
+        self.assertEqual(may_report[0]["paid_amount"], 100)
+        self.assertEqual(june_report[0]["paid_amount"], 100)
+
     def test_wage_period_summary_keeps_kayak_daily_and_rowing_monthly_distinct(self):
         rid = db.add_revenue({
             "revenue_date": "2026-06-15", "activity_id": self.kayak_activity["activity_id"],
@@ -102,8 +128,6 @@ class Stage126CaptainWagePolicyTests(unittest.TestCase):
         }, self.user, self.path)
         db.record_kayak_captain_rates(rid, "Yacht Drive", 2, [self.captain], self.user,
                                        self.path, rate_value=125)
-        db.add_captain_payment({"payment_date": "2026-06-15", "captain_id": self.captain,
-            "wage_type": "KAYAK_DAILY", "amount": 125, "payment_account_code": "101"}, self.user, self.path)
         self._add_rowing_session("2026-06-12")
         summary = db.captain_wage_period_summary("2026-06-11", "2026-06-30", self.path)
         kayak = next(r for r in summary["kayak"] if r["captain_id"] == self.captain)

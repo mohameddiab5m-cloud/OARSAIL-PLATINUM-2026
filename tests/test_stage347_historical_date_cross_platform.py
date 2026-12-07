@@ -36,7 +36,7 @@ def test_release_identity_is_current_release_identity():
     app = (ROOT / "src" / "app.py").read_text(encoding="utf-8")
     build = (ROOT / "build_windows.bat").read_text(encoding="utf-8-sig")
     iss = (ROOT / "installer" / "OarSailPro.iss").read_text(encoding="utf-8-sig")
-    assert (ROOT / "VERSION.txt").read_text().strip() == "71.9.151"
-    assert "APP_STAGE = 369" in app
-    assert "Stage 369" in build and "APP_STAGE = 369" in build
-    assert '#define MyAppVersion "71.9.151"' in iss and 'AppVersion=71.9.151' in iss
+    assert (ROOT / "VERSION.txt").read_text().strip() == "71.9.181"
+    assert "APP_STAGE = 406" in app
+    assert "Stage 406" in build and "APP_STAGE = 406" in app
+    assert '#define MyAppVersion "71.9.181"' in iss and 'AppVersion=71.9.181' in iss
